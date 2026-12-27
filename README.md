@@ -1,14 +1,14 @@
-# SignalLab dashboard
+# LocalDashboard
 
-A private Linux server dashboard with live telemetry, a server clock, and read-only Codex chat. The UI is plain HTML, CSS and JavaScript. The backend and local preview use the Python standard library.
+LocalDashboard runs the SignalLab dashboard on a Linux server with live telemetry, a server clock, and read-only Codex chat. The UI is plain HTML, CSS and JavaScript. The backend and local preview use the Python standard library.
 
 ## Edit on a Mac
 
-Replace `user@host` with your SSH destination. If you already have a checkout, open that directory instead of cloning again.
+If you already have a checkout, open that directory and run `python3 preview.py`. Otherwise, clone from GitHub once the first commit is published.
 
 ```bash
-git clone -o server user@host:signallab-dashboard.git
-cd signallab-dashboard
+git clone https://github.com/Drakeym132/LocalDashboard.git
+cd LocalDashboard
 open .
 python3 preview.py
 ```
@@ -28,22 +28,26 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 
 Run the tests with `python3 -m unittest -v`. They use a simulated Codex process. The Linux monitoring test requires procfs.
 
-## Keep a private copy on GitHub
+## Connect GitHub and the Linux server
 
-The clone command above names the SSH remote `server`, so `origin` is available for GitHub. If the repository does not exist and you have the GitHub CLI signed into the intended account, run this once from the checkout.
+Use `origin` for GitHub and `server` for the private Git repository on the Linux host. Run `git remote -v` to see which remotes you already have. Replace `user@host` with your SSH destination.
+
+If you cloned from GitHub, add the server remote once before deploying.
 
 ```bash
-gh repo create signallab-dashboard --private --source=. --remote=origin --push
+git remote add server user@host:signallab-dashboard.git
 ```
 
-If you already created an empty private GitHub repository, use its clone URL instead.
+If GitHub is empty, start from the server instead. Skip the first two lines if you already cloned from the server with `-o server` and are in that directory.
 
 ```bash
-git remote add origin https://github.com/YOUR-USERNAME/signallab-dashboard.git
+git clone -o server user@host:signallab-dashboard.git LocalDashboard
+cd LocalDashboard
+git remote add origin https://github.com/Drakeym132/LocalDashboard.git
 git push -u origin main
 ```
 
-Use `git push origin main` to update GitHub. If you start on another computer with a GitHub clone, add the SSH remote once with `git remote add server user@host:signallab-dashboard.git`.
+Use `git push origin main` to publish later commits to [LocalDashboard](https://github.com/Drakeym132/LocalDashboard). Check the repository visibility and review your commits before publishing. Deployments to the Linux host are separate.
 
 ## Deploy changes to the live dashboard
 
