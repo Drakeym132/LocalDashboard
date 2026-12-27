@@ -1,0 +1,291 @@
+"""Private, single-user Linux dashboard. Listens only on a Unix socket."""
+import collections
+import json
+import logging
+import os
+import platform
+import re
+import shutil
+import signal
+import socketserver
+import subprocess
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+HOME = Path.home()
+BASE = Path(__file__).resolve().parent
+STATE = HOME / '.local/state/signallab-dashboard'
+SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'dashboard.sock'
+CODEX = HOME / '.local/bin/codex'
+HOSTS = {'127.0.0.1:8765', 'localhost:8765'}
+ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
+          '/app.js': ('app.js', 'text/javascript'), '/art.js': ('art.js', 'text/javascript'),
+          '/style.css': ('style.css', 'text/css'), '/inter.woff2': ('inter.woff2', 'font/woff2')}
+PERIOD = 3
+
+
+def cpu_counts():
+    counts = list(map(int, Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
+    return sum(counts), counts[3]+counts[4]
+
+
+def network():
+    routes = [s.split() for s in Path('/proc/net/route').read_text().splitlines()[1:]]
+    interface = next((r[0] for r in routes if r[1] == '00000000'), None)
+    if interface:
+        folder = Path('/sys/class/net') / interface / 'statistics'
+        return interface, int((folder/'rx_bytes').read_text()), int((folder/'tx_bytes').read_text())
+
+
+def temperature():
+    for label in Path('/sys/class/hwmon').glob('*/temp*_label'):
+        try:
+            if label.read_text().startswith('Package id 0'):
+                return round(int(label.with_name(label.name.replace('label', 'input')).read_text())/1000)
+        except (OSError, ValueError):
+            pass
+
+
+def gpu_stats():
+    try:
+        result = subprocess.check_output(
+            ['nvidia-smi', '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total',
+             '--format=csv,noheader,nounits'], text=True, timeout=2, stderr=subprocess.DEVNULL)
+        name, load, temp, used, total = result.splitlines()[0].split(', ')
+        return dict(name=name.removeprefix('NVIDIA GeForce '), load=float(load),
+                    temp=round(float(temp)), used=int(used), total=int(total))
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        return None
+
+
+class Monitor:
+    def __init__(self):
+        self.latest = {}
+        self.previous = (time.monotonic(), cpu_counts(), network())
+        self.history = collections.deque(maxlen=60)
+        cpu = re.search(r'model name\s*:\s*(.*)', Path('/proc/cpuinfo').read_text())
+        self.model = cpu[1].split(' @')[0].replace('11th Gen Intel(R) Core(TM) ', 'Intel ') if cpu else platform.machine()
+        try:
+            self.zone = Path('/etc/timezone').read_text().strip()
+        except OSError:
+            self.zone = str(Path('/etc/localtime').resolve()).split('zoneinfo/')[-1]
+
+    def sample(self):
+        last, (old_total, old_idle), previous = self.previous
+        now, counts, net = time.monotonic(), cpu_counts(), network()
+        self.previous = (now, counts, net)
+        total, idle = counts
+        cpu = round(100 * max(0, 1 - (idle-old_idle)/max(1, total-old_total)), 1)
+        rates = None
+        if net and previous and net[0] == previous[0]:
+            rates = [round(max(0, net[i]-previous[i])/(now-last)) for i in (1, 2)]
+        mem = {s.split(':')[0]: int(s.split()[1])*1024 for s in Path('/proc/meminfo').read_text().splitlines()}
+        ram = [mem['MemTotal']-mem['MemAvailable'], mem['MemTotal']]
+        disk = shutil.disk_usage('/')
+        gpu = gpu_stats()
+        self.history.append([cpu, gpu['load'] if gpu else None, round(100*ram[0]/ram[1], 3)])
+        self.latest = dict(sample=time.time(), name=platform.node(), zone=self.zone, os=platform.freedesktop_os_release()['PRETTY_NAME'],
+                           uptime=int(float(Path('/proc/uptime').read_text().split()[0])),
+                           cpu=cpu, model=self.model, temp=temperature(), gpu=gpu, ram=ram,
+                           disk=[disk.used, disk.total], rates=rates, interface=net[0] if net else None,
+                           history=list(self.history))
+
+    def run(self):
+        time.sleep(.25)
+        while True:
+            try:
+                self.sample()
+            except Exception:
+                logging.exception('Sampling failed')
+            time.sleep(PERIOD)
+
+
+def codex_args(thread):
+    args = [str(CODEX), '--no-daemon', '-a', 'never', 'exec', '--json', '--skip-git-repo-check',
+            '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only']
+    if thread:
+        args += ['resume', str(uuid.UUID(thread))]
+    else:
+        args += ['--no-subagents']
+    return args + ['-']
+
+
+class Chat:
+    """Only IDs issued by this instance can select a saved Codex conversation."""
+    def __init__(self, directory):
+        self.directory = directory
+        self.lock = threading.RLock()
+        self.active = None
+        self.proc = None
+        self.phase = ''
+        self.chats = {}
+        for p in directory.glob('*.json'):
+            data = json.loads(p.read_text())
+            self.chats[p.stem] = data
+
+    def save(self, key):
+        tmp = self.directory / (key+'.tmp')
+        tmp.write_text(json.dumps(self.chats[key]))
+        tmp.replace(self.directory / (key+'.json'))
+
+    def view(self, key):
+        with self.lock:
+            recent = sorted(self.chats.items(), key=lambda pair: pair[1]['updated'], reverse=True)
+            return dict(active=self.active, phase=self.phase,
+                        recent=[dict(id=k, title=d['messages'][0]['text'][:72], updated=d['updated']) for k,d in recent],
+                        messages=list(self.chats.get(key, {}).get('messages', [])))
+
+    def start(self, key, prompt):
+        with self.lock:
+            if self.active:
+                raise ValueError('Another request is running.')
+            if key and key not in self.chats:
+                raise ValueError('Chat unavailable. Start a new chat.')
+            if not key:
+                key = uuid.uuid4().hex
+                self.chats[key] = {'thread': None, 'messages': []}
+            chat = self.chats[key]
+            chat['updated'] = time.time()
+            chat['messages'].append(dict(role='user', text=prompt))
+            self.save(key)
+            self.active, self.phase = key, 'Thinking'
+            threading.Thread(target=self.run, args=(key, prompt), daemon=True).start()
+            return key
+
+    def stop(self, key, reason='Stopped'):
+        with self.lock:
+            if not key or self.active != key:
+                return
+            self.phase = reason
+            if self.proc and self.proc.poll() is None:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+
+    def run(self, key, prompt):
+        chat = self.chats[key]
+        timer = threading.Timer(600, self.stop, args=(key,'Timed out'))
+        failure = 'Codex could not complete this request. Check codex login status on the server.'
+        try:
+            with self.lock:
+                if self.phase == 'Stopped':
+                    return
+                self.proc = proc = subprocess.Popen(codex_args(chat['thread']), cwd=HOME,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    start_new_session=True, text=True)
+            timer.start()
+            answered = False
+            with proc:
+                proc.stdin.write(prompt)
+                proc.stdin.close()
+                for line in proc.stdout:
+                    event = json.loads(line)
+                    item = event.get('item', {})
+                    with self.lock:
+                        if event['type'] == 'thread.started':
+                            chat['thread'] = str(uuid.UUID(event['thread_id']))
+                            self.save(key)
+                        elif event['type'] == 'item.started' and item.get('type') == 'command_execution':
+                            self.phase = 'Inspecting server'
+                        elif event['type'] == 'item.completed':
+                            self.phase = 'Thinking'
+                            if item.get('type') == 'agent_message' and item.get('text'):
+                                chat['messages'].append(dict(role='assistant', text=item['text']))
+                                answered = True
+                        elif event['type'] == 'turn.failed':
+                            failure = event.get('error', {}).get('message', failure)[:500]
+            if proc.returncode == 0 and answered:
+                failure = None
+            elif proc.returncode:
+                logging.warning('Codex exited with status %d', proc.returncode)
+        except Exception:
+            logging.exception('Codex invocation failed')
+        finally:
+            timer.cancel()
+            with self.lock:
+                if self.phase in ('Stopped','Timed out'):
+                    failure = self.phase
+                if failure:
+                    chat['messages'].append(dict(role='notice', text=failure))
+                self.active = self.proc = None
+                self.phase = ''
+                self.save(key)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data, status=200, mime='application/json'):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', mime)
+        self.send_header('Cache-Control', 'no-store' if mime != 'font/woff2' else 'private, max-age=86400')
+        self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def valid(self):
+        host = self.headers.get('Host')
+        if host not in HOSTS or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+            return False
+        return self.headers.get('Origin') in (None, 'http://'+host)
+
+    def do_GET(self):
+        if not self.valid():
+            return self.reply({}, 403)
+        if self.path in ASSETS:
+            name, mime = ASSETS[self.path]
+            return self.reply((BASE/'static'/name).read_bytes(), mime=mime)
+        if self.path == '/api/status':
+            return self.reply(dict(monitor.latest, now=time.time()))
+        if re.fullmatch(r'/api/chat/(?:[a-f0-9]{32})?', self.path):
+            return self.reply(chat.view(self.path.split('/')[-1]))
+        self.reply({}, 404)
+
+    def do_POST(self):
+        if (not self.valid() or self.headers.get('Origin') != 'http://'+self.headers.get('Host','')
+                or self.headers.get('Content-Type') != 'application/json' or self.headers.get('X-Dashboard') != '1'):
+            return self.reply({}, 403)
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 65536:
+                return self.reply({'error':'Invalid request size.'}, 413)
+            data = json.loads(self.rfile.read(length))
+            key = data.get('id')
+            if not isinstance(key, str):
+                raise ValueError()
+            if self.path == '/api/send':
+                prompt = data.get('prompt', '').strip()
+                if not 0 < len(prompt) <= 12000 or '\0' in prompt:
+                    return self.reply({'error':'Enter 1 to 12,000 characters.'}, 400)
+                return self.reply({'id':chat.start(key, prompt)})
+            if self.path == '/api/stop':
+                chat.stop(key)
+                return self.reply({})
+            self.reply({}, 404)
+        except (ValueError, AttributeError, TypeError) as exc:
+            self.reply({'error':str(exc) or 'Invalid request.'}, 400)
+
+
+class Server(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+    def get_request(self):
+        sock, addr = super().get_request()
+        sock.settimeout(10)
+        return sock, addr
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    STATE.mkdir(parents=True, exist_ok=True)
+    chat = Chat(STATE)
+    monitor = Monitor()
+    threading.Thread(target=monitor.run, daemon=True).start()
+    SOCKET.unlink(missing_ok=True)
+    with Server(str(SOCKET), Handler) as server:
+        server.serve_forever()
