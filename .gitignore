@@ -1,0 +1,30 @@
+# Server-specific launcher, notes and screenshots
+/SignalLab.command
+/LOCAL.md
+/preview.png
+
+# Local configuration, runtime state and credentials
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.sock
+*.log
+*.sqlite*
+*.tmp
+.codex/
+.ssh/
+.local/
+state/
+chats/
+auth.json
+
+# Python and editors
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
+.idea/
+.vscode/

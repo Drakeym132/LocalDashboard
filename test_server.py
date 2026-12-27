@@ -1,0 +1,100 @@
+import io
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import server
+
+
+class FakeCodex:
+    def __init__(self, args, **kwargs):
+        self.args = args
+        self.stdin = io.StringIO()
+        self.returncode = 0
+        self.stdout = map(json.dumps, [
+            {'type':'thread.started','thread_id':'00000000-0000-4000-8000-000000000001'},
+            {'type':'item.completed','item':{'type':'command_execution','text':'private command output'}},
+            {'type':'item.completed','item':{'type':'agent_message','text':'test reply'}}])
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        pass
+
+
+class DashboardTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.chat = server.Chat(self.folder)
+
+    def wait(self):
+        deadline = time.monotonic() + 3
+        while self.chat.view('')['active'] and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertIsNone(self.chat.view('')['active'])
+
+    @patch('server.subprocess.Popen', side_effect=FakeCodex)
+    def test_chat(self, popen):
+        prompt = '--option ; echo hi'
+        key = self.chat.start('',prompt)
+        self.wait()
+        args = popen.call_args.args[0]
+        self.assertNotIn(prompt, args)
+        self.assertIn('read-only', args)
+        self.assertEqual(args[-1], '-')
+        reloaded = server.Chat(self.folder)
+        self.assertEqual(reloaded.view(key)['messages'], [
+            {'role':'user','text':prompt}, {'role':'assistant','text':'test reply'}])
+        self.chat = reloaded
+        self.chat.start(key,'follow-up')
+        self.wait()
+        args = popen.call_args.args[0]
+        self.assertIn('resume', args)
+        self.assertIn('read-only', args)
+        self.assertNotIn('--no-subagents', args)
+        self.assertEqual(len(self.chat.view(key)['messages']),4)
+
+    def test_preview(self):
+        from preview import Preview, sample
+        data = sample(1700000000)
+        self.assertEqual(data['name'], 'Preview')
+        self.assertEqual(len(data['history']), 60)
+        self.assertEqual(data['cpu'], data['history'][-1][0])
+        request = object.__new__(Preview)
+        request.headers = {'Host': '127.0.0.1:8766'}
+        self.assertTrue(request.valid())
+        with patch.object(request, 'reply') as reply:
+            request.do_POST()
+            self.assertEqual(reply.call_args.args[1], 403)
+
+    def test_unknown_thread(self):
+        with self.assertRaises(ValueError):
+            self.chat.start('../other','hello')
+
+    def test_origin(self):
+        request = object.__new__(server.Handler)
+        request.headers = {'Host':'127.0.0.1:8765','Origin':'http://127.0.0.1:8765'}
+        self.assertTrue(request.valid())
+        request.headers['Origin'] = 'https://example.org'
+        self.assertFalse(request.valid())
+        request.headers = {'Host':'example.org:8765'}
+        self.assertFalse(request.valid())
+        request.headers = {'Host':'localhost:8765','Sec-Fetch-Site':'cross-site'}
+        self.assertFalse(request.valid())
+
+    @unittest.skipUnless(Path('/proc/stat').exists(), 'Linux procfs required')
+    @patch('server.gpu_stats', return_value=None)
+    def test_monitor_without_gpu(self, _):
+        monitor = server.Monitor()
+        monitor.sample()
+        self.assertIsNone(monitor.latest['gpu'])
+        self.assertGreater(monitor.latest['ram'][1], 0)
+        self.assertGreater(monitor.latest['disk'][1], 0)
+        self.assertTrue(0 <= monitor.latest['cpu'] <= 100)
+
+
+if __name__ == '__main__':
+    unittest.main()
