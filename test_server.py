@@ -70,6 +70,27 @@ class DashboardTest(unittest.TestCase):
             request.do_POST()
             self.assertEqual(reply.call_args.args[1], 403)
 
+    def test_assets_exist(self):
+        for name, _ in server.ASSETS.values():
+            self.assertTrue((server.BASE/'static'/name).is_file(), name)
+
+    def test_top_processes(self):
+        def write(pid, name, ticks, pages):
+            (self.folder/pid).mkdir(exist_ok=True)
+            fields = ['S'] + ['0']*10 + [str(ticks), '0'] + ['0']*6 + ['55', '0', str(pages)]
+            (self.folder/pid/'stat').write_text(f'{pid} ({name}) ' + ' '.join(fields))
+        def load(total, busy):
+            (self.folder/'stat').write_text(f'cpu {total} 0 0 0 0 0 0 0\n')
+            write('10', 'odd) (name', busy, 1)
+            write('20', 'large', 5, 900)
+        load(1000, 100)
+        with patch('server.time.sleep', side_effect=lambda _: load(1200, 150)):
+            top = server.top_processes(self.folder)
+        self.assertEqual([p['name'] for p in top['cpu']], ['odd) (name', 'large'])
+        self.assertEqual(top['cpu'][0]['cpu'], 25)
+        self.assertEqual(top['memory'][0]['pid'], 20)
+        self.assertEqual(set(top['cpu'][0]), {'pid', 'name', 'cpu', 'memory'})
+
     def test_unknown_thread(self):
         with self.assertRaises(ValueError):
             self.chat.start('../other','hello')
@@ -91,6 +112,7 @@ class DashboardTest(unittest.TestCase):
         monitor = server.Monitor()
         monitor.sample()
         self.assertIsNone(monitor.latest['gpu'])
+        self.assertEqual(len(monitor.hour[0]), 6)
         self.assertGreater(monitor.latest['ram'][1], 0)
         self.assertGreater(monitor.latest['disk'][1], 0)
         self.assertTrue(0 <= monitor.latest['cpu'] <= 100)

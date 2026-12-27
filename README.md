@@ -19,12 +19,19 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 | --- | --- |
 | `static/index.html` | Page structure and labels |
 | `static/style.css` | Colors, typography, layout and responsive styles |
-| `static/art.js` | Mountain illustration |
+| `static/bubble-glass.css` | Bubble Glass material, copied unchanged from the Vista design system |
+| `static/art.js` | Lake scene behind the page, painted for the hour of the day |
 | `static/app.js` | Clock, charts, settings and chat interactions |
 | `server.py` | Linux telemetry, request handling and Codex integration |
 | `preview.py` | Local development server with simulated data |
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
 | `systemd/dashboard.service` | Linux user service definition |
+
+The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Display settings can hold a time of day or choose the appearance separately.
+
+Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
+
+To adjust the glass, set the knobs described in `bubble-glass.css` from `style.css` instead of editing the copy.
 
 Run the tests with `python3 -m unittest -v`. They use a simulated Codex process. The Linux monitoring test requires procfs.
 
@@ -54,7 +61,7 @@ Use `git push origin main` to publish later commits to [LocalDashboard](https://
 Save and review the edits in your local checkout. Commit the files you intend to deploy. For example, after a styling change, run
 
 ```bash
-git add static/style.css
+git add static
 git diff --cached
 git commit -m "Update dashboard styles"
 git push server main

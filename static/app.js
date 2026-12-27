@@ -40,6 +40,24 @@ async function api(path, data) {
 }
 
 let stats, offset=0, online=false
+// The scene follows the server's clock. By default, light and dark follow the scene.
+const HOURS={dawn:6.6,day:12,dusk:18.2,night:23}
+const systemDark=matchMedia('(prefers-color-scheme: dark)')
+function look(){
+  const now=new Date(Date.now()+offset)
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:stats?.zone,hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(now)
+  const [h,m]=['hour','minute'].map(type=>+parts.find(p=>p.type===type).value)
+  const hour=HOURS[localStorage.scene]??h+m/60
+  const night=scene.isNight(hour), theme=localStorage.theme
+  const dark=theme==='dark'||(theme==='system'?systemDark.matches:theme!=='light'&&night)
+  const root=document.documentElement
+  const changed=root.classList.contains('dark')!==dark
+  root.classList.toggle('dark',dark)
+  root.classList.toggle('night',night)
+  scene.set(hour)
+  if(changed&&stats)renderMetrics()
+}
+systemDark.onchange=look
 function clock() {
   if (!stats || !online) return
   const date=new Date(Date.now()+offset)
@@ -71,7 +89,7 @@ function chart(id,column){
   })
   ctx.stroke()
   const fill=ctx.createLinearGradient(0,0,0,h)
-  fill.addColorStop(0,color);fill.addColorStop(1,'white')
+  fill.addColorStop(0,color);fill.addColorStop(1,'transparent')
   ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath()
   ctx.globalAlpha=.22;ctx.fillStyle=fill;ctx.fill()
   el.title='Peak '+Math.max(...series)+'% over '+(stats.history.length*3)+' seconds'
@@ -111,6 +129,8 @@ async function refresh(){
     stats=next;offset=stats.now*1000-Date.now()
     online=true
     renderMetrics()
+    look()
+    detail?.update()
   }catch{
     online=false
   }
@@ -121,22 +141,216 @@ async function refresh(){
   setTimeout(refresh,3000)
 }
 function modal(title){
+  detail=null
   $('modal-title').textContent=title
   $('content').replaceChildren()
-  $('modal').showModal()
+  if(!$('modal').open)$('modal').showModal()
   return $('content')
 }
 $('close').onclick=()=>$('modal').close()
 $('modal').onclick=e=>{if(e.target===$('modal'))$('modal').close()}
+$('modal').onclose=()=>{detail=null}
+function pills(label,options,value,choose){
+  const group=node('div','','pills')
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label',label)
+  const select=key=>{
+    for(const btn of group.children){
+      btn.dataset.active=btn.dataset.key===key
+      btn.setAttribute('aria-pressed',btn.dataset.active)
+    }
+  }
+  for(const [key,text] of Object.entries(options)){
+    const btn=node('button',text,'control')
+    btn.dataset.key=key
+    btn.onclick=()=>{select(key);choose(key)}
+    group.append(btn)
+  }
+  select(value)
+  return group
+}
 $('prefs').onclick=()=>{
   const root=modal('Display settings')
-  for(const [id,title,options] of [['hours','Time format',{'12':'12-hour','24':'24-hour'}],['temp','Temperature',{C:'Celsius',F:'Fahrenheit'}]]) {
-    const label=node('label',title)
-    const select=node('select','')
-    for(const [key,value] of Object.entries(options))select.add(new Option(value,key,false,localStorage[id]===key))
-    select.onchange=()=>{localStorage[id]=select.value;if(stats)renderMetrics()}
-    label.append(select);root.append(label)
+  for(const [id,title,options] of [
+    ['scene','Scene',{live:'Live',dawn:'Dawn',day:'Day',dusk:'Dusk',night:'Night'}],
+    ['theme','Appearance',{scene:'Match scene',light:'Light',dark:'Dark',system:'System'}],
+    ['hours','Time format',{'12':'12-hour','24':'24-hour'}],
+    ['temp','Temperature',{C:'Celsius',F:'Fahrenheit'}]
+  ]){
+    const row=node('div','','setting')
+    row.append(node('span',title),pills(title,options,options[localStorage[id]]?localStorage[id]:id==='hours'?'12':Object.keys(options)[0],key=>{
+      localStorage[id]=key
+      look()
+      if(stats)renderMetrics()
+    }))
+    root.append(row)
   }
+}
+
+// Metric details: up to an hour of history and, for CPU and memory, the top processes.
+const percent=n=>+n.toFixed(1)+'%', gib=n=>(n/2**30).toFixed(1)+' GiB'
+const size=n=>n<2**30?Math.round(n/2**20)+' MiB':gib(n)
+const METRICS={
+  cpu:{title:'CPU',series:[['CPU',1,'--cpu']],format:percent,processes:['cpu',percent],facts:()=>[['Processor',stats.model+temp(stats.temp)]]},
+  gpu:{title:'GPU',series:[['GPU',2,'--gpu']],format:percent,facts:()=>stats.gpu?[
+    ['Graphics',stats.gpu.name+temp(stats.gpu.temp)],['GPU memory',stats.gpu.used+' / '+stats.gpu.total+' MiB']]:[['Graphics','Unavailable']]},
+  memory:{title:'Memory',series:[['Memory',3,'--memory']],format:percent,processes:['memory',size],facts:()=>[
+    ['In use',gib(stats.ram[0])],['Available',gib(stats.ram[1]-stats.ram[0])]]},
+  storage:{title:'Storage',series:[],facts:()=>[
+    ['Used',gib(stats.disk[0])],['Not used',gib(stats.disk[1]-stats.disk[0])],['Capacity',gib(stats.disk[1])],['Mount','/']]},
+  network:{title:'Network',series:[['Download',4,'--down'],['Upload',5,'--up']],format:rate,facts:()=>[['Interface',stats.interface||'Unavailable']]}
+}
+let detail=null
+document.querySelectorAll('[data-metric]').forEach(btn=>btn.onclick=()=>openMetric(METRICS[btn.dataset.metric]))
+function fact(name,value){
+  const row=node('p',name)
+  row.append(node('b',value))
+  return row
+}
+async function openMetric(metric){
+  const root=modal(metric.title)
+  if(!stats)return root.append(node('p','Waiting for server…'))
+  const mine=detail={update(){}}
+  const facts=node('div','','facts')
+  const showFacts=()=>facts.replaceChildren(...metric.facts().map(f=>fact(...f)))
+  showFacts()
+  mine.update=showFacts
+  let rows=[]
+  if(metric.series.length){
+    let minutes=localStorage.range||'15'
+    const plot=history(metric)
+    const draw=()=>plot.draw(rows,+minutes)
+    root.append(pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,key=>{minutes=localStorage.range=key;draw()}),plot.el)
+    mine.redraw=draw
+    mine.update=()=>{
+      showFacts()
+      const time=Math.round(stats.sample), last=stats.history.at(-1)
+      if(rows.length&&time>rows.at(-1)[0])rows.push([time,last[0],last[1],last[2],...(stats.rates||[null,null])])
+      draw()
+    }
+    api('history').then(data=>{if(detail===mine){rows=data.rows;draw()}}).catch(()=>{if(detail===mine)plot.fail()})
+  }
+  root.append(facts)
+  if(metric.processes){
+    const [field,format]=metric.processes
+    const list=node('div','','processes')
+    list.append(node('p','Measuring…'))
+    root.append(node('h3','Top processes'),list)
+    const load=async()=>{
+      try{
+        const data=await api('processes')
+        if(detail!==mine)return
+        list.replaceChildren(...data[field].map(item=>{
+          const row=node('p','','bubble-tile bubble-tile--soft')
+          row.append(node('span',item.name),node('small','PID '+item.pid),node('b',format(item[field])))
+          return row
+        }))
+      }catch{
+        if(detail!==mine)return
+        list.replaceChildren(node('p','Could not read processes. Check your SSH connection.'))
+      }
+      setTimeout(()=>{if(detail===mine)load()},5000)
+    }
+    load()
+  }
+}
+function history(metric){
+  const el=node('div','','history'), legend=node('div','','legend')
+  const canvas=node('canvas',''), tip=node('div','','tip'), summary=node('p','Loading history…','summary')
+  canvas.tabIndex=0
+  canvas.setAttribute('role','img')
+  canvas.setAttribute('aria-label',metric.title+' history. Use the arrow keys to read values.')
+  tip.hidden=true
+  tip.setAttribute('role','status')
+  if(metric.series.length>1)for(const [name,,color] of metric.series){
+    const item=node('span',name), key=node('i','')
+    key.style.background='var('+color+')'
+    item.prepend(key);legend.append(item)
+  }
+  const box=node('div','','plot')
+  box.append(canvas,tip)
+  el.append(legend,box,summary)
+  let points=[],from=0,to=1,hover=null
+  const pad={left:metric.format===rate?70:42,right:6,top:28,bottom:22}
+  const at=t=>new Date(t*1000).toLocaleTimeString('en-US',{timeZone:stats.zone,hour:'numeric',minute:'2-digit',second:'2-digit',hourCycle:localStorage.hours==='24'?'h23':'h12'})
+  function draw(rows,minutes){
+    if(rows){
+      to=rows.length?rows.at(-1)[0]:Date.now()/1000
+      from=to-minutes*60
+      points=rows.filter(r=>r[0]>=from)
+      if(hover!==null&&hover>=points.length)hover=null
+      summary.replaceChildren(...metric.series.map(([name,col])=>{
+        const v=points.map(r=>r[col]).filter(n=>n!=null)
+        return node('span',(metric.series.length>1?name+': ':'')+(v.length?'Average '+metric.format(Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10)+' · Peak '+metric.format(Math.max(...v)):'No readings yet'))
+      }))
+    }
+    const w=canvas.clientWidth,h=canvas.clientHeight,style=getComputedStyle(el)
+    canvas.width=w*2;canvas.height=h*2
+    const ctx=canvas.getContext('2d')
+    ctx.scale(2,2)
+    const peak=Math.max(0,...points.flatMap(r=>metric.series.map(s=>r[s[1]]||0)))
+    const step=10**Math.floor(Math.log10(Math.max(peak,1)))
+    const max=metric.format===rate?Math.max(1000,[1,2,5,10].map(n=>n*step).find(n=>n>=peak)):[5,10,25,50,100].find(n=>n>=peak)||100
+    const X=t=>pad.left+(t-from)/(to-from)*(w-pad.left-pad.right)
+    const Y=v=>h-pad.bottom-v/max*(h-pad.top-pad.bottom)
+    ctx.font='11px Inter, sans-serif'
+    ctx.fillStyle=style.getPropertyValue('--gray')
+    ctx.strokeStyle=style.getPropertyValue('--line')
+    for(const v of [0,max/2,max]){
+      ctx.beginPath();ctx.moveTo(pad.left,Y(v));ctx.lineTo(w-pad.right,Y(v));ctx.stroke()
+      ctx.fillText(metric.format(v),0,Y(v)+4)
+    }
+    ctx.fillText(at(from).replace(/:\d\d(?= |$)/,''),pad.left,h-5)
+    ctx.textAlign='right'
+    ctx.fillText('Now',w-pad.right,h-5)
+    for(const [,col,color] of metric.series){
+      const ink=style.getPropertyValue(color)
+      // Break the line wherever samples are missing.
+      const runs=[]
+      points.forEach((r,i)=>{
+        if(r[col]==null)return
+        const before=points[i-1]
+        if(!before||before[col]==null||r[0]-before[0]>15)runs.push([])
+        runs.at(-1).push([X(r[0]),Y(r[col])])
+      })
+      for(const run of runs){
+        ctx.beginPath()
+        run.forEach(p=>ctx.lineTo(...p))
+        ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke()
+        if(metric.series.length===1){
+          ctx.lineTo(run.at(-1)[0],Y(0));ctx.lineTo(run[0][0],Y(0));ctx.closePath()
+          ctx.globalAlpha=.12;ctx.fillStyle=ink;ctx.fill();ctx.globalAlpha=1
+        }
+      }
+    }
+    tip.hidden=hover===null
+    if(hover===null)return
+    const row=points[hover],x=X(row[0])
+    ctx.strokeStyle=style.getPropertyValue('--gray');ctx.lineWidth=1
+    ctx.beginPath();ctx.moveTo(x,pad.top);ctx.lineTo(x,h-pad.bottom);ctx.stroke()
+    for(const [,col,color] of metric.series)if(row[col]!=null){
+      ctx.beginPath();ctx.arc(x,Y(row[col]),4.5,0,Math.PI*2)
+      ctx.fillStyle=style.getPropertyValue(color);ctx.fill()
+      ctx.strokeStyle=style.getPropertyValue('--bubble-modal-bg');ctx.lineWidth=2;ctx.stroke()
+    }
+    tip.replaceChildren(node('small',at(row[0])),...metric.series.map(([name,col])=>node('b',(metric.series.length>1?name+' ':'')+(row[col]==null?'—':metric.format(row[col])))))
+    tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x-tip.offsetWidth/2))+'px'
+  }
+  canvas.onpointermove=e=>{
+    if(!points.length)return
+    const box=canvas.getBoundingClientRect(), t=from+(e.clientX-box.left-pad.left)/(box.width-pad.left-pad.right)*(to-from)
+    hover=points.reduce((best,r,i)=>Math.abs(r[0]-t)<Math.abs(points[best][0]-t)?i:best,0)
+    draw()
+  }
+  canvas.onpointerleave=canvas.onblur=()=>{hover=null;draw()}
+  canvas.onkeydown=e=>{
+    const move={ArrowLeft:-1,ArrowRight:1}[e.key]
+    if(!move||!points.length)return
+    e.preventDefault()
+    hover=Math.max(0,Math.min(points.length-1,(hover??points.length)+move*Math.max(1,Math.round(points.length/60))))
+    draw()
+  }
+  return {el,draw,fail(){summary.textContent='Could not load history. Check your SSH connection.'}}
 }
 $('info').onclick=()=>{
   const root=modal('System details')
@@ -146,13 +360,13 @@ $('info').onclick=()=>{
     'GPU memory':stats.gpu?stats.gpu.used+' / '+stats.gpu.total+' MiB':'Unavailable',
     'Network interface':stats.interface || 'Unavailable','Disk mount':'/','Sample interval':'3 seconds','Chart window':'Up to 3 minutes'
   })){
-    const row=node('p',name);row.append(node('b',value));root.append(row)
+    root.append(fact(name,value))
   }
 }
 
 // Keep chat content inert. Only create text nodes and simple formatting elements.
 function message(text,role){
-  const el=node('article','',role)
+  const el=node('article','',role==='user'?'user bubble-tile bubble-tile--soft':role)
   if(role!=='assistant'){el.textContent=text;return el}
   for(const [index,block] of text.split('```').entries()){
     if(index%2)el.append(node('pre',block.replace(/^[\w#+.-]*\n/,'').trimEnd()))
@@ -220,7 +434,7 @@ $('history').onclick=async()=>{
     if(!$('modal').open || $('modal-title').textContent!=='Chat history')return
     if(!data.recent.length)root.append(node('p','Your dashboard chats will appear here.'))
     for(const item of data.recent){
-      const btn=node('button',item.title)
+      const btn=node('button',item.title,'bubble-tile bubble-tile--soft')
       btn.append(node('small',(data.active===item.id?'Running · ':'')+new Date(item.updated*1000).toLocaleString()))
       btn.onclick=()=>{$('modal').close();switchChat(item.id)}
       root.append(btn)
@@ -264,7 +478,8 @@ send.form.onsubmit=async e=>{
   }catch(err){error(err.message)}
   finally{pending=false;updateButton();loadChat()}
 }
+look()
 refresh()
 setInterval(clock,500)
-window.addEventListener('resize',()=>{if(stats)renderMetrics()})
+window.addEventListener('resize',()=>{if(stats)renderMetrics();detail?.redraw?.()})
 loadChat()
