@@ -21,7 +21,7 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 | `static/style.css` | Colors, typography, layout and responsive styles |
 | `static/bubble-glass.css` | Bubble Glass material, copied unchanged from the Vista design system |
 | `static/glass.css` | Default frost and tint settings, written by the Glass tile |
-| `static/shell/` | The shell: startup, tiles, settings, the dialog and helpers the apps share |
+| `static/shell/` | The shell: startup, the card grid, settings, the dialog and helpers the apps share |
 | `static/shell/art.js` | Lake and desert scenes behind the page, lit for the hour of the day |
 | `static/apps/monitor/` | System status, Activity, Network and Top processes |
 | `static/apps/chat/` | Codex chat |
@@ -32,7 +32,7 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Drag the slider beside the clock to see any time of day, and select Live to return to the current time. The Glass tile, opened from the sliders button in the toolbar, adjusts the frost and tint of the cards, tiles and buttons. When you run `preview.py`, its Save as default button writes the current settings to `static/glass.css`, so you can commit and deploy them. Display settings can switch between the lake and the desert, hold a time of day, or choose the appearance separately.
 
-Select a tile's title to change what that spot shows: System status, Codex chat, Activity, Network or Top processes. Choosing one that is already on the page swaps the two. The arrangement is saved in the browser. In a tall window the third tile fills the space below the others; in a shorter one, scroll down to it.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network or Top processes) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement is saved in the browser. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
@@ -44,7 +44,7 @@ scp -r static/desert user@host:dashboard/static/
 
 To adjust the glass, set the knobs described in `bubble-glass.css` from `style.css` instead of editing the copy.
 
-Each tile runs an app. An app is a module that exports `{id, title, icon, className, mount(root, ctx)}`. `mount` fills `root`, and can return a function that stops the app when its tile closes. `ctx.heading` is the tile's title bar, and listeners added with `ctx.on` end with the app. To add one, put it in a folder under `static/apps/` and list it in `static/shell/apps.js`. The server serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` file under `static/`, so a new file needs no change to `server.py`.
+Each card runs an app. An app is a module that exports `{id, title, icon, className, size, mount(root, ctx)}`. `mount` fills `root`, and can return a function that stops the app when its card closes. `ctx.heading` is the card's title bar, and listeners added with `ctx.on` end with the app. `size` is a new card's width in columns and height in rows. To add one, put it in a folder under `static/apps/` and list it in `static/shell/apps.js`. The server serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` file under `static/`, so a new file needs no change to `server.py`.
 
 Run the tests with `python3 -m unittest -v`. They use a simulated Codex process. The Linux monitoring test requires procfs.
 

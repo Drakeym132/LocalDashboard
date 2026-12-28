@@ -1,7 +1,7 @@
 // Signals between the shell and the apps.
 //   status(fresh)  the server answered with a new reading (fresh), or didn't answer
 //   redraw         colors, units or sizes changed, so charts and readings need repainting
-//   layout         the tiles moved
+//   layout         the cards were moved, resized, added or removed
 const listeners = {}
 // Returns a function that stops listening.
 export function on(name, fn) {

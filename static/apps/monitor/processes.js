@@ -8,7 +8,7 @@ export const processRows=(items,field,format)=>items.map(item=>{
   row.append(node('span',item.name),node('small','PID '+item.pid),node('b',format(item[field])))
   return row
 })
-export default {id:'processes',title:'Top processes',icon:'layers',mount(root){
+export default {id:'processes',title:'Top processes',icon:'layers',size:[6,3],mount(root){
   const ref=build(root,`
     <div class="rankings">
       <div><h3>CPU</h3><div class="processes" data-ref="cpu"><p>Measuring…</p></div></div>

@@ -3,7 +3,7 @@ import {liveHistory} from '/apps/monitor/history.js'
 import {ACTIVITY,METRICS} from '/apps/monitor/metrics.js'
 
 function charted(id,icon,metric){
-  return {id,title:metric.title,icon,className:'charted',mount(root,ctx){
+  return {id,title:metric.title,icon,className:'charted',size:[6,2],mount(root,ctx){
     let alive=true
     const chart=liveHistory(metric,id+'Range',()=>alive)
     ctx.heading.append(chart.range)

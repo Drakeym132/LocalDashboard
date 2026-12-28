@@ -51,7 +51,7 @@ function message(text,role){
 }
 // What was typed but not sent, kept while the chat is off the page.
 let draft=''
-export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',mount(root,ctx){
+export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',size:[7,3],mount(root,ctx){
   const bar=build(ctx.heading,controls), ref=build(root,markup)
   const promptBox=ref('prompt'),thread=ref('thread'),send=ref('send')
   let current=localStorage.chatId||'',active=null,pending=false,lastRender='',version=0,poll
@@ -156,7 +156,7 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',mo
     finally{pending=false;updateButton();loadChat()}
   }
   ctx.on('status',updateButton)
-  // Moving a tile resets its scrolling and can change its width.
+  // Moving a card resets its scrolling, and moving or resizing it can change its width.
   ctx.on('layout',()=>{thread.scrollTop=thread.scrollHeight;resize()})
   resize()
   loadChat()

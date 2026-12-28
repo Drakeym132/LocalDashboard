@@ -1,4 +1,4 @@
-// Start the shell: the toolbar and its settings, the tiles and their apps, then the readings that fill them.
+// Start the shell: the toolbar and its settings, the cards and their apps, then the readings that fill them.
 import {icons} from '/shell/ui.js'
 import {emit} from '/shell/hub.js'
 import {look} from '/shell/look.js'

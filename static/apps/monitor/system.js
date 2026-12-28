@@ -32,7 +32,7 @@ const markup=`
       <span title="Upload"><i data-icon="up"></i><span data-ref="tx">—</span></span>
     </button>
   </div>`
-export default {id:'system',title:'System status',icon:'activity',className:'system',mount(root,ctx){
+export default {id:'system',title:'System status',icon:'activity',className:'system',size:[5,3],mount(root,ctx){
   const ref=build(root,markup)
   root.querySelectorAll('[data-metric]').forEach(btn=>btn.onclick=()=>openMetric(METRICS[btn.dataset.metric]))
   // The last 3 minutes of a column of the readings' short history.

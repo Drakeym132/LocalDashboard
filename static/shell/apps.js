@@ -1,6 +1,6 @@
 // The apps the shell can show, in menu order.
 //
-// An app is {id, title, icon, className, mount(root, ctx)}. mount fills root with the app and may return
+// An app is {id, title, icon, className, size, mount(root, ctx)}. size is a new card's [columns, rows]. mount fills root with the app and may return
 // a function that stops it. ctx.heading is the title bar, where an app can add its own controls, and
 // listeners added with ctx.on end when the app closes. An app keeps no element IDs, so it can be open twice.
 import {scope} from '/shell/hub.js'
