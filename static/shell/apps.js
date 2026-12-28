@@ -1,9 +1,12 @@
 // The apps the shell can show, in menu order.
 //
-// An app may also have needs, the name of the switch on the server that must be on for it to be offered.
 // An app is {id, title, icon, className, size, mount(root, ctx)}. size is a new card's [columns, rows]. mount fills root with the app and may return
 // a function that stops it. ctx.heading is the title bar, where an app can add its own controls, and
-// listeners added with ctx.on end when the app closes. An app keeps no element IDs, so it can be open twice.
+// listeners added with ctx.on end when the app closes. An app can be open in several cards, so it keeps no element IDs.
+// ctx.keep({key: value}) remembers something for this card, and ctx.recall(key) gives it back. The key must be one that
+// services/settings.py lists.
+// An app may also have needs, the name of the switch on the server that must be on for it to be offered, and streams,
+// true if a card of it can hold a connection open.
 import {api} from '/shell/api.js'
 import {scope} from '/shell/hub.js'
 import system from '/apps/monitor/system.js'
@@ -22,8 +25,8 @@ export async function admit(){
   for(const app of Object.values(apps))if(app.needs&&!on[app.needs])delete apps[app.id]
 }
 // Start an app inside root. Returns a function that stops it.
-export function launch(app,root,heading){
+export function launch(app,root,heading,memory){
   const listeners=scope()
-  const stop=app.mount(root,{heading,on:listeners.on})
+  const stop=app.mount(root,{heading,on:listeners.on,...memory})
   return ()=>{listeners.end();stop?.()}
 }

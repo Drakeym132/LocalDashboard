@@ -5,6 +5,8 @@
 //   lost           the stream of events from the server broke off
 //   settings(keys) these settings changed, here or in another browser
 //   layout         the cards were moved, resized, added or removed
+//   files          files on the server were changed from this page
+//   shells         a shell was opened, closed or shown in another card
 const listeners = {}
 // Returns a function that stops listening.
 export function on(name, fn) {

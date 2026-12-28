@@ -2,7 +2,7 @@
 import {build,fact,icon,node,pills} from '/shell/ui.js'
 import {api,session} from '/shell/api.js'
 import {live} from '/shell/live.js'
-import {save,settings} from '/shell/settings.js'
+import {settings} from '/shell/settings.js'
 import {watch} from '/shell/stream.js'
 
 const markup=`
@@ -26,16 +26,16 @@ function moment(time,extra){
 }
 const day=time=>moment(time,{hour:undefined,minute:undefined,weekday:'short',month:'short',day:'numeric',year:'numeric'})
 
-export default {id:'units',title:'Services',icon:'services',className:'units-card',size:[12,3],mount(root,ctx){
+export default {id:'units',title:'Services',icon:'services',className:'units-card',size:[12,3],streams:true,mount(root,ctx){
   const ref=build(root,markup), side=node('div','','unit-tools')
   ctx.heading.append(side)
-  let scope=settings.units in SCOPES?settings.units:'user', level='all', lists=null
+  let scope=ctx.recall('units') in SCOPES?ctx.recall('units'):'user', level='all', lists=null
   // open is the service whose log is shown. Each log shown gets its own source, so that late answers to another are dropped.
   let open=null, source=null, retry, first='', last='', newest='', known='', pinned=true
 
   function tools(){
     side.replaceChildren(open?pills('Entries',LEVELS,level,key=>{level=key;show(open)})
-      :pills('Services',SCOPES,scope,key=>{scope=key;save({units:key});list()}))
+      :pills('Services',SCOPES,scope,key=>{scope=key;ctx.keep({units:key});list()}))
   }
   function list(){
     const box=ref('list'), at=box.scrollTop, focused=box.contains(document.activeElement)&&document.activeElement.dataset.name

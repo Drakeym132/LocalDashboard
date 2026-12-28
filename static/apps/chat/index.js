@@ -2,7 +2,6 @@
 import {build,icon,node} from '/shell/ui.js'
 import {api,preview,verify} from '/shell/api.js'
 import {live} from '/shell/live.js'
-import {save,settings} from '/shell/settings.js'
 import {watch} from '/shell/stream.js'
 import {modal} from '/shell/modal.js'
 
@@ -52,13 +51,14 @@ function message(text,role){
   return el
 }
 // What was typed but not sent, kept while the chat is off the page.
-let draft=''
+let draft='', opened=0
 export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',size:[7,3],mount(root,ctx){
-  const bar=build(ctx.heading,controls), ref=build(root,markup)
+  const bar=build(ctx.heading,controls), ref=build(root,markup.replaceAll('violet','violet-'+(++opened)))
   const promptBox=ref('prompt'),thread=ref('thread'),send=ref('send')
-  let current=settings.chat||'',active=null,pending=false,lastRender='',version=0
+  let current=ctx.recall('chat')||'',active=null,pending=false,lastRender='',version=0
   if(preview)promptBox.placeholder='Preview only · Codex is offline'
   promptBox.value=draft
+  draft=''
   function updateButton(){
     const stop=active && active===current
     send.disabled=pending || !live.online || (!stop && (Boolean(active)||!promptBox.value.trim()))
@@ -94,7 +94,7 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
   }
   function switchChat(id){
     current=id
-    save({chat:id})
+    ctx.keep({chat:id})
     lastRender=''
     error()
     renderChat({active,messages:[]})
@@ -147,7 +147,7 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
         active=sent.id
         if(current===id){
           current=sent.id
-          save({chat:current})
+          ctx.keep({chat:current})
           if(promptBox.value.trim()===prompt)promptBox.value=''
           resize();lastRender=''
           promptBox.focus()
@@ -163,7 +163,7 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
   // The server signals each step of a chat, and how things stand when the page connects.
   const stop=watch('chat',loadChat)
   return ()=>{
-    draft=promptBox.value
+    draft=promptBox.value||draft
     stop()
     version++
   }

@@ -1113,7 +1113,8 @@ esac
         self.assertEqual(self.ask(link, '/api/settings', {'tiles':tiles, 'theme':'dark'})[0], 200)
         self.assertEqual(following()['data'], {'revision':1, 'values':{'tiles':tiles, 'theme':'dark'}})
         self.ask(link, '/api/settings', {'theme':None})
-        for bad in ({'other':'x'}, {'tiles':'x'}, {'glass':{'card-frost':101}}, {'glassAt':[1]}, {'glassOpen':1}, {'theme':1}, {'theme':'light', 'hours':[]}):
+        for bad in ({'other':'x'}, {'tiles':'x'}, {'glass':{'card-frost':101}}, {'glassAt':[1]}, {'glassOpen':1}, {'theme':1}, {'theme':'light', 'hours':[]},
+                    {'shell':'1'}, {'shell':-1}, {'shell':True}):
             self.assertEqual(self.ask(link, '/api/settings', bad)[0], 400, bad)
         kept = {'revision':2, 'values':{'tiles':tiles}}
         self.assertEqual(json.loads(self.ask(link, '/api/settings')[1]), kept)

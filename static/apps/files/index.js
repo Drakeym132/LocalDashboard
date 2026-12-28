@@ -4,7 +4,8 @@ import {build,fact,icon,node} from '/shell/ui.js'
 import {api,session,verify} from '/shell/api.js'
 import {live} from '/shell/live.js'
 import {modal} from '/shell/modal.js'
-import {save,settings} from '/shell/settings.js'
+import {settings} from '/shell/settings.js'
+import {emit} from '/shell/hub.js'
 
 const controls=`
   <button class="bubble-button" data-ref="upload" hidden><i data-icon="upload"></i>Upload</button>
@@ -129,7 +130,7 @@ async function preview(path,name,writes,changed){
 }
 export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6,3],mount(root,ctx){
   const bar=build(ctx.heading,controls), ref=build(root,markup)
-  let folder=settings.folder||'', version=0, stale=false, writes=false
+  let folder=ctx.recall('folder')||'', version=0, stale=false, writes=false
   const join=name=>folder?folder+'/'+name:name
   function crumbs(name){
     const parts=folder?folder.split('/'):[]
@@ -151,7 +152,7 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
       icon(more,'more')
       more.title='Rename or move to trash'
       more.setAttribute('aria-label','Rename or move to trash: '+entry.name)
-      more.onclick=()=>manage(modal(entry.name),path,entry.name,()=>show(folder))
+      more.onclick=()=>manage(modal(entry.name),path,entry.name,()=>emit('files'))
       pair.append(more)
     }
     return pair
@@ -166,7 +167,7 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
       line.disabled=true
       line.title+=' can\'t be opened from here'
     }
-    line.onclick=()=>entry.kind==='folder'?show(path):preview(path,entry.name,writes,()=>show(folder))
+    line.onclick=()=>entry.kind==='folder'?show(path):preview(path,entry.name,writes,()=>emit('files'))
     return line
   }
   async function show(path){
@@ -191,7 +192,7 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
     ref('readonly').hidden=writes||data.changes===null
     ref('allowed').textContent='Make changes in '+(data.changes||data.root)
     ref('allowed').onclick=()=>show(data.changes)
-    if((settings.folder||'')!==folder)save({folder})
+    if((ctx.recall('folder')||'')!==folder)ctx.keep({folder})
     crumbs(data.root)
     const list=ref('listing'), at=list.scrollTop
     list.replaceChildren(...data.entries.map(row))
@@ -236,7 +237,7 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
     }
     sending=null
     if(!alive)return
-    if(folder===job.folder)show(folder)
+    emit('files')
     next()
   }
   bar('upload').onclick=()=>bar('picker').click()
@@ -246,7 +247,8 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
     if(!writes||!e.dataTransfer?.types.includes('Files'))return
     e.preventDefault()
     const over=root.contains(e.target)
-    e.dataTransfer.dropEffect=over?'copy':'none'
+    // Another Files card sees to what is over it.
+    if(over||!e.target.closest?.('.files'))e.dataTransfer.dropEffect=over?'copy':'none'
     root.classList.toggle('dropping',over&&e.type==='dragover')
     if(e.type!=='drop'||!over)return
     // A folder arrives looking like a file, but can't be read.
@@ -258,6 +260,7 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
   bar('refresh').onclick=()=>show(folder)
   // Try again once the server is back.
   ctx.on('status',fresh=>{if(fresh&&stale)show(folder)})
+  ctx.on('files',()=>show(folder))
   show(folder)
   return ()=>{
     version++

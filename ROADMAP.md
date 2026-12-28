@@ -80,6 +80,13 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **Log.** A page asks for the newest 200 entries, then follows with a stream that starts after the last one it has. The stream is a `journalctl --follow` that ends with the connection. After a break it picks up at the same place, so nothing is missing or repeated.
 - **Left out.** Starting, stopping and restarting, which would go behind `process-control`. Timers, sockets and searching in logs.
 
+### Card grid follow-ups (done, on `main`)
+
+- **Repeat cards.** Each card has its own ID, `{id, app, w, h, view}` in the `tiles` setting. An app's first card remembers what it shows as a setting, as before. Further cards keep theirs in `view`, through `ctx.keep` and `ctx.recall`.
+- **Three live cards.** Browsers allow six connections to a server, and a terminal or an open log holds one each. `STREAMS` in `tiles.js` limits cards of apps with `streams: true` to three together, which leaves room for requests. Two Terminal cards never show the same shell, because a shell has only one size.
+- **Gaps.** `shell/pack.js` works out where each card goes. A later card fills a gap if it fits, and otherwise the card above grows down over it. Its saved height stays the same. Space at the end of the page, or beside a card, is left alone.
+- **Sizes and keys.** The title menu has widths, heights and moves. With the title focused, Shift and an arrow key resize the card, and Alt and an arrow key move it. On a phone the menu can move cards, which dragging can't.
+
 ### How an app is written
 
 Follow these so that an app keeps working as the shell changes:
@@ -91,20 +98,24 @@ Follow these so that an app keeps working as the shell changes:
 - Read the server's latest readings from `live` in `shell/live.js`, and call the server with `api()` from `shell/api.js`. Call `verify()` right before sending anything private.
 - Follow anything that changes with `watch(topic, fn)` from `shell/stream.js`, and call the function it returns when the app stops. Do not poll.
 
-## What is left
+## For later
 
-The order matters. Anything that can change the server must go through a switch from phase 4.
+All of this is optional, and each item stands on its own. Anything that can change the server must go through a switch.
 
-### Card grid follow-ups (small, any time)
+### Larger
 
-- **Gaps.** When neighbouring cards differ in height, the space under the shorter one stays empty. `grid-auto-flow: dense` would fill it, at the cost of the visual order no longer matching the saved order.
-- **One card per app.** `tiles.js` keys its `open` map and the layout by app ID, so each app can be on the page once. Files and Terminal will want several cards each. Give each card its own ID, and keep the app ID as a field.
-- **Keyboard.** Cards can only be resized and moved with a pointer. Add keys, or size choices in the title menu.
-- **Size presets.** One-click sizes such as half and full were offered and not yet asked for.
+- **Process control.** Stop a process from the Top processes card, behind `process-control`. The switch exists, and nothing uses it yet.
+- **Service control.** Start, stop and restart a service from the Services card, behind the same switch.
+- **Text editor.** Edit a text file from the Files card, within `~/Files` and behind `file-writes`.
+- **Notifications.** Not designed yet. The owner decides first what is worth an alert, such as a failed service or a full disk.
 
-### Phase 7, the rest: more cards
+### Smaller
 
-Each of these is independent and ships on its own: a process manager that can stop a process, a text editor on top of the Files service, and notifications.
+- **Files:** make folders, move files between folders, upload whole folders, and restore from the trash.
+- **Files:** clear away the hidden `.upload-*.part` file that stays behind if the server is killed during an upload.
+- **Terminal:** search, and links that can be selected.
+- **Services:** search in logs, and show timers and sockets.
+- **Settings:** one card for the display settings and the Glass sliders.
 
 ## Decisions that belong to the owner
 
@@ -139,4 +150,4 @@ python3 preview.py --port 8767 --no-open
 
 ## Set aside
 
-The floating-windows build (window manager, dock, and a Settings app that merged Display settings with the Glass sliders) exists only as a git stash in the owner's Mac checkout. It is not on GitHub. The Settings app could be reused as a card if the owner wants one place for settings.
+The floating-windows build (window manager, dock, and a Settings app that merged Display settings with the Glass sliders) was deleted on 2026-12-28, at the owner's request. Its idea of one place for all settings could come back as a card, written afresh.

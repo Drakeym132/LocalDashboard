@@ -1,6 +1,7 @@
 // Terminal: shells that run on the server and go on when this page is closed. Offered while the terminal switch is on.
 // xterm.js, in /vendor/, draws the shell and turns keys into what it expects to be sent.
 import {build,node} from '/shell/ui.js'
+import {emit} from '/shell/hub.js'
 import {api,outdated,proof,session,stranger} from '/shell/api.js'
 
 const controls=`
@@ -16,6 +17,9 @@ const theme={background:'#12141d',foreground:'#e8e9f1',cursor:'#b5a2ff',cursorAc
   brightBlack:'#7d8296',brightRed:'#ffaeb2',brightGreen:'#98ebca',brightYellow:'#f7d99f',brightBlue:'#b0ccff',brightMagenta:'#d9c6ff',brightCyan:'#9be4f3',brightWhite:'#ffffff'}
 // A request holds 64 KB, and a character takes up to 6 bytes of it.
 const MOST=8000
+// The open shells, and which card shows each. A shell has one size, so two cards can't both show it.
+let shells=[]
+const shownIn=new Map()
 let loading
 // Fetched only once a terminal is shown, since it is larger than the rest of the page's code together.
 function load(){
@@ -29,9 +33,9 @@ function load(){
     return {Terminal,FitAddon}
   })().catch(err=>{loading=null;throw err})
 }
-export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell',size:[12,4],needs:'terminal',mount(root,ctx){
+export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell',size:[12,4],needs:'terminal',streams:true,mount(root,ctx){
   const bar=build(ctx.heading,controls), ref=build(root,markup)
-  let alive=true, term, fit, shells=[], shown=null, busy=false, closing=null
+  let alive=true, term, fit, shown=null, busy=false, closing=null
   let at=0, source=null, retry, live=false, muted=false, drawn=Promise.resolve()
   let typed='', sending=false, sizing
 
@@ -44,12 +48,27 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
       return button
     }))
   }
+  // The shells this card can show.
+  const free=()=>shells.filter(number=>(shownIn.get(number)??root)===root)
+  function pick(number){
+    if(shown!==null)shownIn.delete(shown)
+    shown=number
+    if(shown!==null){
+      shownIn.set(shown,root)
+      ctx.keep({shell:shown})
+    }
+    emit('shells')
+  }
   function list(){
     bar('shells').replaceChildren(...shells.length<2?[]:shells.map(number=>{
       const button=node('button',String(number),'control')
       button.dataset.active=number===shown
       button.setAttribute('aria-pressed',number===shown)
       button.setAttribute('aria-label','Shell '+number)
+      if(!free().includes(number)){
+        button.disabled=true
+        button.title='Shown in another card'
+      }
       button.onclick=()=>show(number)
       return button
     }))
@@ -57,10 +76,9 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
   }
   async function show(number){
     disconnect()
-    shown=number
+    pick(number)
     at=0
     say('')
-    list()
     // Let the last shell's output finish, or the rest of it would be drawn in this one.
     await drawn
     if(!alive||shown!==number)return
@@ -72,13 +90,13 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
   function ended(text){
     shells=shells.filter(number=>number!==shown)
     if(closing===shown){
-      if(shells.length)return show(shells.at(-1))
+      if(free().length)return show(free().at(-1))
       text='The shell is closed.'
     }
-    shown=null
+    pick(null)
     disconnect()
-    list()
-    say(text,['New shell',open],...shells.length?[['Show shell '+shells.at(-1),()=>show(shells.at(-1))]]:[])
+    const other=free().at(-1)
+    say(text,['New shell',open],...other?[['Show shell '+other,()=>free().includes(other)?show(other):open()]]:[])
   }
   async function open(){
     if(busy||!term)return
@@ -86,9 +104,9 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
     try{
       fit.fit()
       const {shell}=await api('terminal/open',{cols:term.cols,rows:term.rows})
-      if(!alive)return
       shells.push(shell)
-      show(shell)
+      if(alive)show(shell)
+      else emit('shells')
     }catch(err){if(alive)say(err.message)}
     finally{busy=bar('new').disabled=false}
   }
@@ -210,9 +228,11 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
         term.onData(type)
         observer.observe(ref('screen'))
       }
-      shells=(await api('terminal')).shells
+      const answer=await api('terminal')
       if(!alive)return
-      if(shells.length)show(shells.at(-1))
+      shells=answer.shells
+      const last=ctx.recall('shell')
+      if(free().length)show(free().includes(last)?last:free().at(-1))
       else await open()
     }catch(err){
       if(alive)say(err.status?err.message:'Could not reach the server.',['Try again',begin])
@@ -230,9 +250,11 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
   }
   document.addEventListener('visibilitychange',seen)
   ctx.on('lost',()=>{if(source&&shown!==null){disconnect();say('Reconnecting…');retry=setTimeout(connect,3000)}})
+  ctx.on('shells',list)
   begin()
   return ()=>{
     alive=false
+    pick(null)
     disconnect()
     clearTimeout(sizing)
     observer.disconnect()

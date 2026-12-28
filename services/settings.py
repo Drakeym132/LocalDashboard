@@ -7,6 +7,10 @@ def text(value):
     return isinstance(value, str) and len(value) <= 40
 
 
+def number(value):
+    return type(value) is int and value >= 0
+
+
 def path(value):
     return isinstance(value, str) and len(value) <= 4096
 
@@ -29,9 +33,9 @@ def point(value):
 
 # The page decides what a value means, and falls back to its defaults for one that it doesn't know.
 # Each launch has its own port, and browsers keep storage by port, so even what belongs to one window is kept here:
-# the open chat and folder, which services are listed, the charts' ranges, and whether and where the Glass tile is open.
+# the open chat, folder and shell, which services are listed, the charts' ranges, and whether and where the Glass tile is open.
 KEYS = dict(tiles=cards, glass=levels, place=text, scene=text, theme=text, hours=text, temp=text,
-            chat=text, range=text, activityRange=text, networkRange=text, glassOpen=flag, glassAt=point, folder=path, units=text)
+            chat=text, range=text, activityRange=text, networkRange=text, glassOpen=flag, glassAt=point, folder=path, units=text, shell=number)
 
 
 class Settings:

@@ -5,10 +5,11 @@ import {live} from '/shell/live.js'
 import {save,settings} from '/shell/settings.js'
 import {rate} from '/apps/monitor/metrics.js'
 
-// A history chart that stays current, with buttons for its time range. The choice is saved as the setting key.
+// A history chart that stays current, with buttons for its time range. The choice is saved as the setting key,
+// for one card if memory is its ctx.
 // Call update after each reading. Nothing is drawn once alive() turns false.
-export function liveHistory(metric,key,alive=()=>true){
-  let rows=[], loading=false, minutes=settings[key]||'15'
+export function liveHistory(metric,key,alive=()=>true,memory={recall:key=>settings[key],keep:save}){
+  let rows=[], loading=false, minutes=memory.recall(key)||'15'
   const plot=history(metric)
   const draw=()=>{if(rows.length)plot.draw(rows,+minutes)}
   const load=async()=>{
@@ -30,7 +31,7 @@ export function liveHistory(metric,key,alive=()=>true){
     if(rows.length>1200)rows.shift()
     draw()
   }
-  const range=pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,value=>{minutes=value;save({[key]:value});draw()})
+  const range=pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,value=>{minutes=value;memory.keep({[key]:value});draw()})
   return {range,el:plot.el,draw,load,update}
 }
 function history(metric){

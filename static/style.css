@@ -123,7 +123,9 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 /* Frosted panels over the lake */
 /* Cards sit on 12 columns and on rows of one unit. The usual arrangement is five units tall, sized to fill the window. */
 .grid{--unit:clamp(134px,calc((100vh - var(--hero) - 24px - 4*var(--gap))/5),213px);display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:var(--unit);gap:var(--gap)}
-.panel{display:flex;flex-direction:column;grid-column:span var(--w);grid-row:span var(--h);min-width:0;min-height:0;border-radius:36px;color:var(--ink);container-type:size}
+/* A card that fills a gap can come before an earlier one, so have the Tab key follow what is seen, where browsers can. */
+.grid{reading-flow:grid-rows}
+.panel{display:flex;flex-direction:column;grid-column:var(--x)/span var(--w);grid-row:var(--y)/span var(--h);min-width:0;min-height:0;border-radius:36px;color:var(--ink);container-type:size}
 .panel::before{height:130px}
 /* An even frost with a faint sheen, so the scene's color shows from top to bottom. */
 html .panel.control{
@@ -337,8 +339,14 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 #content>button small{display:block;margin-top:5px}
 #content>button.app{display:flex;align-items:center;gap:11px;font-weight:550}
 #content>button.app i{font-size:19px}
+#content>button.app:disabled{opacity:.55;cursor:default}
+#content>button.app{white-space:nowrap}
+#content>button.app small{margin-left:auto;text-align:right;font-weight:400;white-space:normal}
+.pills .control:disabled{opacity:.4;cursor:default}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
 .pills .control{height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:500}
+/* A card a third of the row wide. */
+@container(max-width:440px){.panel-heading .pills{gap:5px;flex-wrap:nowrap}.panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}}
 .legend{display:flex;gap:16px;margin-top:16px;font-size:12px;color:var(--gray)}
 .legend:empty{display:none}
 .legend i{width:14px;height:3px;border-radius:3px;margin-right:6px;vertical-align:middle}
@@ -358,7 +366,6 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 @media(max-width:1050px){
   :root{--inset:16px;--gap:16px}
   main{width:95%}
-  .panel{grid-column:span var(--w-mid)}
   .tiles{gap:11px}
   .metric{padding:13px}
   .suggestions{gap:9px}
