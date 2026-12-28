@@ -1,6 +1,8 @@
 import io
 import json
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -92,6 +94,34 @@ class DashboardTest(unittest.TestCase):
             self.assertFalse(target.exists())
             self.assertEqual(post({**values, 'tile-frost':85}), 200)
         self.assertIn('--tile-frost:0.85;', target.read_text())
+
+    def test_slow_download(self):
+        """A steady but slow reader gets the whole file, even when it takes longer than the timeout."""
+        body = b'x'*1_000_000
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        ours.settimeout(.4)
+        theirs.settimeout(5)
+        request = object.__new__(server.Handler)
+        request.request_version, request.requestline = 'HTTP/1.0', ''
+        request.wfile = server.socketserver._SocketWriter(ours)
+        failed = []
+        def send():
+            try:
+                request.reply(body, mime='image/jpeg')
+            except OSError as exc:
+                failed.append(exc)
+            ours.shutdown(socket.SHUT_WR)
+        thread = threading.Thread(target=send)
+        thread.start()
+        received = b''
+        while piece := theirs.recv(8192):
+            received += piece
+            time.sleep(.01)
+        thread.join()
+        self.assertEqual(failed, [])
+        self.assertEqual(received.split(b'\r\n\r\n', 1)[1], body)
 
     def test_assets_exist(self):
         for name, _ in server.ASSETS.values():

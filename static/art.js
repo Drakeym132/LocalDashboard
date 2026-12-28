@@ -41,10 +41,19 @@ const scene = (() => {
   function load(id) {
     if (loaded[id]) return loaded[id]
     const image = loaded[id] = new Image()
+    const src = '/desert/'+id+'.jpg'
     image.onload = paint
-    // Without the photos, show the lake.
-    image.onerror = () => { missing = true; paint() }
-    image.src = '/desert/'+id+'.jpg'
+    image.onerror = async () => {
+      // Show the lake if the server doesn't have the photo. After a dropped connection, try again.
+      try {
+        const reply = await fetch(src)
+        reply.body?.cancel()
+        if (reply.status===404) missing = true
+      } catch {}
+      if (missing) return paint()
+      setTimeout(() => { delete loaded[id]; paint() },3000)
+    }
+    image.src = src
     return image
   }
   // The two photos around this hour, and how far the first has faded into the second.

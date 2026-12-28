@@ -313,16 +313,28 @@ async function openMetric(metric){
   if(metric.series.length){
     let minutes=localStorage.range||'15'
     const plot=history(metric)
-    const draw=()=>plot.draw(rows,+minutes)
+    const draw=()=>{if(rows.length)plot.draw(rows,+minutes)}
+    let loading=false
+    const load=async()=>{
+      if(loading)return
+      loading=true
+      try{
+        const data=await api('history')
+        if(detail===mine){rows=data.rows;plot.draw(rows,+minutes)}
+      }catch{if(detail===mine)plot.fail()}
+      loading=false
+    }
     root.append(pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,key=>{minutes=localStorage.range=key;draw()}),plot.el)
     mine.redraw=draw
     mine.update=()=>{
       showFacts()
+      // Ask again if the history hasn't arrived, such as after a dropped connection.
+      if(!rows.length)return load()
       const time=Math.round(stats.sample), last=stats.history.at(-1)
-      if(rows.length&&time>rows.at(-1)[0])rows.push([time,last[0],last[1],last[2],...(stats.rates||[null,null])])
+      if(time>rows.at(-1)[0])rows.push([time,last[0],last[1],last[2],...(stats.rates||[null,null])])
       draw()
     }
-    api('history').then(data=>{if(detail===mine){rows=data.rows;draw()}}).catch(()=>{if(detail===mine)plot.fail()})
+    load()
   }
   root.append(facts)
   if(metric.processes){

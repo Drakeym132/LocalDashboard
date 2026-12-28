@@ -262,7 +262,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        # The socket's timeout covers a whole write, so send large files in pieces.
+        for start in range(0, len(body), 65536):
+            self.wfile.write(body[start:start+65536])
 
     def valid(self):
         host = self.headers.get('Host')
