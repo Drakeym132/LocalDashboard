@@ -8,6 +8,7 @@ import socket
 import tempfile
 import threading
 import time
+import tracemalloc
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,7 @@ from services.auth import Auth
 from services.chat import Chat
 from services.events import Events
 from services.monitor import Linux, Monitor, top_processes
+from services.files import Files
 from services.settings import Settings
 from services.switches import Switches
 
@@ -251,6 +253,154 @@ class DashboardTest(unittest.TestCase):
         app.events.publish('status', {'n':2})
         self.assertNotIn(b'"n"', answer.read())
         self.assertEqual(self.ask(self.connect(), '/api/status')[0], 403)
+
+    def tree(self):
+        """A preview whose Files service shows a small folder, with things beside it that must stay out of reach."""
+        app = self.serve()
+        root = self.folder/'home'
+        (root/'sub/deep').mkdir(parents=True)
+        (root/'.ssh').mkdir()
+        (self.folder/'home-other').mkdir()
+        for path, text in (('home/note.txt', 'héllo <b>'), ('home/sub/deep/a.txt', 'deep'), ('home/.ssh/key', 'SECRET'),
+                           ('home/.env', 'SECRET'), ('outside.txt', 'SECRET'), ('home-other/x.txt', 'SECRET')):
+            (self.folder/path).write_text(text, encoding='utf-8')
+        for name, target in (('out', self.folder/'outside.txt'), ('up', self.folder), ('sly', root/'.ssh'), ('slykey', root/'.ssh/key'),
+                             ('good', root/'sub'), ('.dot', root/'note.txt'), ('loop', root/'loop'), ('gone', root/'nothing')):
+            (root/name).symlink_to(target)
+        os.mkfifo(root/'pipe')
+        (self.folder/'state/config/files.json').write_text(json.dumps({'root':str(root)}))
+        return app, root
+
+    def test_files_confined(self):
+        """No path, link or odd file leads outside the folder or to anything hidden, by any of the routes."""
+        app, root = self.tree()
+        link = self.connect()
+        status, body = self.ask(link, '/api/files/list', {'path':''})
+        kinds = {entry['name']: entry['kind'] for entry in json.loads(body)['entries']}
+        self.assertEqual(kinds, {'good':'folder', 'sub':'folder', 'note.txt':'file', **dict.fromkeys(
+            ('out', 'up', 'sly', 'slykey', 'loop', 'gone', 'pipe'), 'other')})
+        bad = ['..', '../outside.txt', '../home-other/x.txt', 'sub/../../outside.txt', str(self.folder/'outside.txt'), '/etc/passwd', 'out',
+               'up', 'up/outside.txt', 'sly', 'sly/key', 'slykey', '.ssh', '.ssh/key', '.env', '.dot', './note.txt', 'sub/../.env',
+               'loop', 'gone', 'pipe', 'missing', 'note.txt/x', 'note.txt\0', '\ud800', 'x'*5000, None, 7, ['note.txt'], {}]
+        for path in bad:
+            for route in ('list', 'open'):
+                status, body = self.ask(link, '/api/files/'+route, {'path':path})
+                self.assertEqual(status, 400, (route, path))
+                self.assertNotIn(b'SECRET', body)
+                self.assertNotIn(str(self.folder).encode(), body)
+        # A leading slash means the folder shown, not the server's.
+        self.assertEqual(self.ask(link, '/api/files/open', {'path':'/note.txt'})[0], 200)
+        self.assertEqual(json.loads(self.ask(link, '/api/files/list', {'path':'good/deep'})[1])['path'], 'sub/deep')
+        # A link to a file is checked again when it is used.
+        url = json.loads(self.ask(link, '/api/files/open', {'path':'note.txt'})[1])['url']
+        (root/'note.txt').unlink()
+        (root/'note.txt').symlink_to(self.folder/'outside.txt')
+        self.assertEqual(self.ask(link, url)[0], 404)
+        # Without a valid files.json nothing is shown. Only true shows hidden files.
+        config = self.folder/'state/config/files.json'
+        for text in ('', '[]', '{}', '{"root":7}', '{"root":"/nowhere"}'):
+            config.write_text(text)
+            self.assertEqual(self.ask(link, '/api/files/list', {'path':''})[0], 400, text)
+        for hidden, status in (('true', 400), (True, 200)):
+            config.write_text(json.dumps({'root':str(root), 'hidden':hidden}))
+            self.assertEqual(self.ask(link, '/api/files/open', {'path':'.env'})[0], status)
+            self.assertEqual(self.ask(link, '/api/files/open', {'path':'../outside.txt'})[0], 400)
+        self.assertEqual(json.loads((Files(self.folder/'new', None).file).read_text()), {'root':'~', 'hidden':False})
+
+    def test_file_previews(self):
+        app, root = self.tree()
+        link = self.connect()
+        def view(name):
+            status, body = self.ask(link, '/api/files/open', {'path':name})
+            self.assertEqual(status, 200, name)
+            return json.loads(body)
+        self.assertEqual(view('note.txt')['text'], 'héllo <b>')
+        (root/'data.bin').write_bytes(b'ab\0cd')
+        self.assertIsNone(view('data.bin')['text'])
+        with patch('services.files.TEXT', 4):
+            cut = view('note.txt')
+            self.assertEqual((cut['text'], cut['cut']), ('hél', True))
+            (root/'split.txt').write_text('abcé', encoding='utf-8')
+            self.assertEqual(view('split.txt')['text'], 'abc')
+        (root/'pic.PNG').write_bytes(b'image')
+        (root/'page.svg').write_text('<svg onload="x"/>')
+        self.assertEqual((view('pic.PNG')['image'], view('page.svg')['image']), (True, False))
+        with patch('services.files.ENTRIES', 3):
+            data = json.loads(self.ask(link, '/api/files/list', {'path':''})[1])
+            self.assertEqual(len(data['entries']), 3)
+            self.assertGreater(data['total'], 3)
+
+    def fetch(self, link, url, **headers):
+        link.request('GET', url, headers={key.replace('_', '-'): value for key, value in headers.items()})
+        answer = link.getresponse()
+        return answer, answer.read()
+
+    def test_downloads(self):
+        app, root = self.tree()
+        link = self.connect()
+        body = os.urandom(300_000)
+        (root/'a "b"\r\nX: é.html').write_bytes(body)
+        def url(name):
+            return json.loads(self.ask(link, '/api/files/open', {'path':name})[1])['url']
+        page = url('a "b"\r\nX: é.html')
+        answer, got = self.fetch(link, page)
+        self.assertEqual((answer.status, got), (200, body))
+        # It must never open as a page of the dashboard's, where it could read the session.
+        self.assertEqual(answer.getheader('Content-Type'), 'application/octet-stream')
+        self.assertEqual(answer.getheader('X-Content-Type-Options'), 'nosniff')
+        self.assertIn('sandbox', answer.getheader('Content-Security-Policy'))
+        self.assertEqual(answer.getheader('Content-Disposition'), "attachment; filename*=UTF-8''a%20%22b%22%0D%0AX%3A%20%C3%A9.html")
+        self.assertIsNone(answer.getheader('X'))
+        (root/'pic.jpg').write_bytes(b'image')
+        answer, _ = self.fetch(link, url('pic.jpg'))
+        self.assertEqual((answer.getheader('Content-Type'), answer.getheader('Cache-Control')), ('image/jpeg', 'no-store'))
+        self.assertTrue(answer.getheader('Content-Disposition').startswith('attachment'))
+        # Parts, as when a download is picked up again.
+        tag = self.fetch(link, page)[0].getheader('ETag')
+        for wanted, first, last in (('bytes=0-9', 0, 9), ('bytes=299990-', 299990, 299999), ('bytes=-5', 299995, 299999), ('bytes=7-999999', 7, 299999)):
+            answer, got = self.fetch(link, page, Range=wanted, If_Range=tag)
+            self.assertEqual((answer.status, got), (206, body[first:last+1]), wanted)
+            self.assertEqual(answer.getheader('Content-Range'), f'bytes {first}-{last}/300000')
+        for ignored in ('bytes=5-2', 'bytes=0-1,4-5', 'lines=1-2'):
+            self.assertEqual(self.fetch(link, page, Range=ignored)[0].status, 200)
+        answer, _ = self.fetch(link, page, Range='bytes=300000-')
+        self.assertEqual((answer.status, answer.getheader('Content-Range')), (416, 'bytes */300000'))
+        (root/'a "b"\r\nX: é.html').write_bytes(b'new')
+        answer, got = self.fetch(link, page, Range='bytes=1-', If_Range=tag)
+        self.assertEqual((answer.status, got), (200, b'new'))
+        (root/'empty').touch()
+        self.assertEqual(self.fetch(link, url('empty'))[1], b'')
+        # Links are for this address and this session only.
+        self.assertEqual(self.fetch(link, page+'x')[0].status, 404)
+        self.assertEqual(self.fetch(link, '/download/')[0].status, 404)
+        self.assertEqual(self.fetch(self.connect(), page, Sec_Fetch_Site='cross-site')[0].status, 403)
+        app.auth.sign_in(app.auth.launch()[1])
+        self.assertEqual(self.fetch(self.connect(), page)[0].status, 404)
+
+    def test_large_download(self):
+        """A file of many gigabytes is sent without being held in memory, and stops when the launch ends."""
+        app, root = self.tree()
+        with open(root/'large', 'wb') as file:
+            file.truncate(8*1024**3)  # Sparse, so it takes no room on the disk.
+        link = self.connect()
+        url = json.loads(self.ask(link, '/api/files/open', {'path':'large'})[1])['url']
+        link.request('GET', url)
+        answer = link.getresponse()
+        self.assertEqual(answer.getheader('Content-Length'), str(8*1024**3))
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        for _ in range(100):
+            self.assertEqual(len(answer.read(1024**2)), 1024**2)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 8*1024**2)
+        app.auth.launch()
+        received = 0
+        with self.assertRaises((http.client.IncompleteRead, ConnectionError)):
+            while received < 1024**3:
+                piece = answer.read(1024**2)
+                if not piece:
+                    raise ConnectionError
+                received += len(piece)
+        self.assertLess(received, 64*1024**2)
 
     def test_switches(self):
         """A guarded route refuses until its switch is turned on in the file, and only true turns it on."""

@@ -17,6 +17,10 @@ const paths = {
   terminal:'M4 5l7 7-7 7m9-1h8',
   history:'M3 12a9 9 0 1 1 2 6M3 6v6h6M12 7v5l3 2',
   shield:'M12 2c3 2 6 3 8 3v7q0 6-8 10-8-4-8-10V5c2 0 5-1 8-3Zm-3 10 2 2 4-4',
+  folder:'M3 7q0-2 2-2h4l2 2.5h8q2 0 2 2V17q0 2-2 2H5q-2 0-2-2Z',
+  file:'M6 3h8l5 5v11q0 2-2 2H7q-2 0-2-2V4q0-1 1-1M14 3v5h5',
+  refresh:'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5',
+  download:'M12 4v11m-5-5 5 5 5-5M4 20h16',
   plus:'M12 4v16M4 12h16', up:'M12 20V4m-7 7 7-7 7 7', down:'M12 4v16m-7-7 7 7 7-7',
   chevron:'M6 9l6 6 6-6',
   close:'M5 5l14 14M5 19 19 5', stop:'M6 6h12v12H6z'

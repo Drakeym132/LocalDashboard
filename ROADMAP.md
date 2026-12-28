@@ -47,6 +47,13 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **No navigation because a server said so.** A 403 shows a message and never reloads the page, for the same reason.
 - **No secrets in a command's arguments.** Any account on the Mac can read those. The launcher pipes the address to `osascript`.
 
+### Phase 5, first part: Files card, read only (done, on `main`)
+
+- **Confined.** `services/files.py` resolves every path and then checks it against the root in `config/files.json`, the home folder by default. Hidden files are refused unless that file says otherwise. Only regular files are opened.
+- **Links for downloads.** A browser can't send the session for an image or a download, so opening a file makes a random `/download/` address for it. It works for that file until the launch ends, and the path is checked again each time.
+- **Streaming.** `Handler.download` sends 64 KB at a time and answers `Range`, so a download can be picked up again.
+- **Never a page.** A download is always an attachment with a type that can't run and a `sandbox` policy. An HTML file from the server that opened as a page here could read the session. Keep it so, and keep SVG out of `IMAGES`.
+
 ### How an app is written
 
 Follow these so that an app keeps working as the shell changes:
@@ -69,15 +76,11 @@ The order matters. Anything that can change the server must go through a switch 
 - **Keyboard.** Cards can only be resized and moved with a pointer. Add keys, or size choices in the title menu.
 - **Size presets.** One-click sizes such as half and full were offered and not yet asked for.
 
-### Phase 5: Files card
+### Phase 5: Files card, writes
 
-Goal: browse, preview and download files, then change them.
+Browsing, previews and downloads are built (see above). What is left is upload, rename and move to trash, each wrapped in `switches.guard('file-writes', ...)`. Prefer trash to permanent deletion. `do_POST` takes at most 64 KB, so uploads need a streamed route of their own. Check a new file's folder with `Files.find`, and create it with `O_EXCL | O_NOFOLLOW`.
 
-- **Read first.** List a folder and preview text and images. Confine every path to a configured root: resolve it, then check that it is still inside the root, so that `..` and symlinks cannot escape.
-- **Large files.** `do_GET()` reads a whole file into memory and has no `Range` support. Add streaming and ranges before offering downloads or media.
-- **Writes last.** Upload, rename and move to trash, behind the phase 4 switch. Prefer trash to permanent deletion.
-
-Done when: a multi-gigabyte file downloads without the server's memory growing, and no request can read outside the root.
+Done when: each write refuses while its switch is off, and no request can write outside the root.
 
 ### Phase 6: Terminal card
 

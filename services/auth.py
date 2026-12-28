@@ -71,7 +71,11 @@ class Auth:
             self.write(dict(id=launch['id'], session=digest(session)))
             return session
 
+    def current(self):
+        """What identifies the launch's session, or '' before signing in. It can't be used to sign in."""
+        return self.read().get('session', '')
+
     def signed_in(self, header):
         """Whether an Authorization header holds the launch's session."""
         kind, _, session = (header or '').partition(' ')
-        return kind == 'Bearer' and hmac.compare_digest(digest(session), self.read().get('session', ''))
+        return kind == 'Bearer' and hmac.compare_digest(digest(session), self.current())

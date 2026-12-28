@@ -6,12 +6,14 @@ import os
 import re
 import socketserver
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from services.auth import Auth
 from services.chat import Chat
 from services.events import Events
+from services.files import Files
 from services.monitor import Linux, Monitor
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
@@ -45,20 +47,42 @@ def asset(path):
             return file, TYPES[file.suffix]
 
 
+# The page runs only its own files. A downloaded file runs nothing and is kept from the page's storage, whatever it holds.
+PAGE = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+DOWNLOAD = "default-src 'none'; frame-ancestors 'none'; sandbox"
+PIECE = 65536
+
+
+def span(header, size):
+    """The first and last byte a Range header asks for. None means all of the file, and False that it asks past the end."""
+    match = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', header or '')
+    if not match or match[0] == 'bytes=-':
+        return None
+    first, last = match.groups()
+    if not first:
+        first, last = max(0, size-int(last)), size-1
+    else:
+        first, last = int(first), min(int(last or size), size-1)
+        if match[2] and int(match[2]) < first:
+            return None
+    return (first, last) if first <= last else False
+
+
 class App:
     """The services and their routes. preview.py passes its own source of readings, chat and extra services.
 
     Every route needs the session from signing in. One that could change the server also goes through switches.guard.
     """
-    def __init__(self, state, launch, source, chat=Chat, extra=()):
+    def __init__(self, state, launch, source, chat=Chat, extra=(), root='~'):
         state.mkdir(parents=True, exist_ok=True)
         self.auth = Auth(launch)
         self.switches = Switches(state/'config')
+        self.files = Files(state/'config', self.auth, root)
         self.events = events = Events()
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
         self.services = [events, self.monitor, chat(state, events), Settings(state/'config', events),
-                         self.switches, *extra]
+                         self.switches, self.files, *extra]
         self.routes = [(re.compile(route), action) for service in self.services for route, action in service.routes.items()]
         # Only paths under /api/ are looked up here, and all of them need a session.
         if not all(re.match('(GET|POST) /api/', route.pattern) for route, _ in self.routes):
@@ -93,11 +117,11 @@ class Handler(BaseHTTPRequestHandler):
         except ConnectionError:
             pass  # The page was closed.
 
-    def begin(self, status, mime, *headers):
+    def begin(self, status, mime, *headers, policy=PAGE):
         self.send_response(status)
         self.send_header('Content-Type', mime)
-        self.send_header('Cache-Control', 'private, max-age=86400' if mime in ('font/woff2', 'image/jpeg') else 'no-store')
-        self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('Cache-Control', 'private, max-age=86400' if mime in ('font/woff2', 'image/jpeg') and policy == PAGE else 'no-store')
+        self.send_header('Content-Security-Policy', policy)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         for header in headers:
@@ -108,8 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.begin(status, mime, ('Content-Length', str(len(body))))
         # The socket's timeout covers a whole write, so send large files in pieces.
-        for start in range(0, len(body), 65536):
-            self.wfile.write(body[start:start+65536])
+        for start in range(0, len(body), PIECE):
+            self.wfile.write(body[start:start+PIECE])
 
     def refuse(self, status, data=None):
         """Answer without having read the request's body, which must not be taken for the next request."""
@@ -128,6 +152,38 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(piece.encode())
         finally:
             pieces.close()
+
+    def download(self, name):
+        """Send the file a link names, or the part of it a browser asks for to pick up where it stopped."""
+        found = self.server.app.files.follow(name)
+        if not found:
+            return self.reply({'error': 'This link no longer works.'}, 404)
+        file, title, info, mime = found
+        with file:
+            size, tag = info.st_size, f'"{info.st_mtime_ns:x}-{info.st_size:x}"'
+            # A part of a file that has changed since must not be joined to the rest.
+            part = span(self.headers.get('Range'), size) if self.headers.get('If-Range') in (None, tag) else None
+            if part is False:
+                return self.begin(416, mime, ('Content-Length', '0'), ('Content-Range', f'bytes */{size}'), policy=DOWNLOAD)
+            first, last = part or (0, size-1)
+            left = last-first+1
+            self.begin(206 if part else 200, mime, ('Content-Length', str(left)), ('ETag', tag), ('Accept-Ranges', 'bytes'),
+                       *([('Content-Range', f'bytes {first}-{last}/{size}')] if part else []),
+                       ('Cross-Origin-Resource-Policy', 'same-origin'),
+                       # Always a download when opened by itself. An image in the page shows all the same.
+                       ('Content-Disposition', "attachment; filename*=UTF-8''"+urllib.parse.quote(os.fsencode(title), safe='')),
+                       policy=DOWNLOAD)
+            file.seek(first)
+            count = 0
+            while left:
+                piece = file.read(min(PIECE, left))
+                count += 1
+                # Stop if the file got shorter, or, looking every 4 MiB, if the launch has ended.
+                if not piece or count % 64 == 0 and not self.server.app.files.valid(name):
+                    self.close_connection = True
+                    return
+                self.wfile.write(piece)
+                left -= len(piece)
 
     def valid(self):
         host = self.headers.get('Host')
@@ -166,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({'error': 'Sign in first.'}, 403)
             found = self.server.app.find('GET', self.path)
             return self.answer(*found) if found else self.reply({}, 404)
+        if self.path.startswith('/download/'):
+            return self.download(self.path[10:])
         if self.path == '/':
             return self.reply(self.server.app.page(), mime=TYPES['.html'])
         found = asset(self.path)

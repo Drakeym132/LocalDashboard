@@ -79,8 +79,9 @@ class Extras:
 
 
 class PreviewApp(App):
+    """The Files card shows this checkout, since there is nothing else here that is sure to be harmless."""
     def __init__(self, state, extra=()):
-        super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra])
+        super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra], root=BASE)
 
     def page(self):
         # The page uses this mark to say that chat is offline and to offer Save as default.
