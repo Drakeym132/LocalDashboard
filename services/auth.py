@@ -6,6 +6,9 @@ to every port of 127.0.0.1, and other programs can listen there.
 
 There is one launch at a time. A new one, or the end of this one, ends its session. So a secret that reached another
 program after the tunnel closed is of no use when the tunnel is back.
+
+Such a program could also pose as the server to a page that is still open. So signing in gives the page a second secret,
+the proof, which it never sends back. An answer that depends on it can only come from the server.
 """
 import contextlib
 import fcntl
@@ -21,7 +24,8 @@ def digest(secret):
 
 
 class Auth:
-    """The launch is kept in a file, which launch.py and the server share. It holds only digests of the secrets."""
+    """The launch is kept in a file, which launch.py and the server share. It holds only digests of the
+    token and the session. The proof is there as it is, since the server has to use it, but it lets nobody in."""
     def __init__(self, file):
         self.file = file
 
@@ -62,14 +66,21 @@ class Auth:
                 self.file.unlink()
 
     def sign_in(self, token):
-        """A session in exchange for the launch's token, or None. The token is then used up."""
+        """A session and its proof in exchange for the launch's token, or None. The token is then used up."""
         with self.locked():
             launch = self.read()
             if not isinstance(token, str) or not hmac.compare_digest(digest(token), launch.get('token', '')):
                 return None
-            session = secrets.token_urlsafe(32)
-            self.write(dict(id=launch['id'], session=digest(session)))
-            return session
+            session, proof = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+            self.write(dict(id=launch['id'], session=digest(session), proof=proof))
+            return dict(session=session, proof=proof)
+
+    def prove(self, question):
+        """The answer to a page's question that only this server and that page can work out."""
+        proof = self.read().get('proof')
+        if not proof:
+            raise ValueError('Open SignalLab.command again to use the terminal.')  # Signed in before there were proofs.
+        return hmac.new(proof.encode(), question.encode(), hashlib.sha256).hexdigest()
 
     def current(self):
         """What identifies the launch's session, or '' before signing in. It can't be used to sign in."""

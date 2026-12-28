@@ -37,7 +37,7 @@ Before building a large change to how the interface looks or behaves, describe i
 
 - **Sign-in.** `mac/SignalLab.command` picks a random port and runs `launch.py` on the server, which starts a launch (`services/auth.py`) and prints a token that works once. `/signin.html#token` trades it at `/api/session` for a session. The page keeps that in `localStorage` and sends it as an `Authorization` header.
 - **Closed by default.** Every path under `/api/` needs the session, and `App` refuses a route anywhere else. Files in `static/` are open, because browsers can't send a header for a script, so nothing private may go there. `test_sign_in_required` tries every service's routes, unless the path has a group.
-- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal` and `process-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. So far only the Files service uses one.
+- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal` and `process-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. The Files and Terminal services use one each.
 - **Deploying it.** Deploy the server and use the new launcher together. The old launcher can't sign in.
 
 A first version used a cookie, a fixed port and a 30-day session. A review took it over in three ways, so keep these as they are:
@@ -63,6 +63,16 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **Two steps to upload.** `/api/files/upload` checks the name, room and switch while the page can still be told, and returns an address for the contents, which `Handler.upload` writes 64 KB at a time.
 - **Left out.** New folders, moving between folders, uploading folders, and restoring from the trash. If the server is killed during an upload, a hidden `.upload-*.part` file stays in the folder.
 
+### Phase 6: Terminal card (done, on `main`)
+
+- **Server.** `services/terminal.py` owns the pseudo-terminals. A thread per shell reads all it prints and keeps the last 2 MB, whether or not a page is there. Shells start through a small Python program that gives them a controlling terminal and undoes ignored signals, which `pty.fork` can't do safely in a threaded server.
+- **Transport.** Each shell has its own ordered event stream, `/api/terminal/<shell>/<position>`, which starts at any position still kept. The card holds one such stream, for the shell it shows, and none while the page is hidden. Keys go by POST, one request at a time so that they stay in order.
+- **Proof.** After the tunnel drops, another program can take the port, and the open page would send it what is typed. Signing in therefore gives the page a second secret that it never sends. Each stream carries a new question, and the card draws and sends nothing until `Auth.prove` has answered it. `proof` in `shell/api.js` is the page's half. Chat and uploads don't check it yet.
+- **Pasting.** xterm.js doesn't filter pasted text, and an escape code in it can end the paste early, so that a shell runs the rest. The card removes control characters first.
+- **Questions.** Programs ask the terminal things, and xterm.js answers as if typing. The server marks output that a page was sent before as `old`, and the card answers nothing in it. Otherwise each reload would type old answers into the shell.
+- **Page.** xterm.js is the project's first outside library, unchanged in `static/vendor/` and fetched only when the card opens. It adds style elements, so the page's policy allows inline styles while the switch is on. Scripts are as restricted as before.
+- **Left out.** Clickable links, search, and showing two shells at once, which needs several cards per app.
+
 ### How an app is written
 
 Follow these so that an app keeps working as the shell changes:
@@ -85,18 +95,6 @@ The order matters. Anything that can change the server must go through a switch 
 - **Keyboard.** Cards can only be resized and moved with a pointer. Add keys, or size choices in the title menu.
 - **Size presets.** One-click sizes such as half and full were offered and not yet asked for.
 
-### Phase 6: Terminal card
-
-Goal: a real shell in a card, which survives closing the browser.
-
-- **Server.** A service that owns pseudo-terminals (the standard library's `pty`), keeps a scrollback buffer for each, and keeps them alive when the browser disconnects.
-- **Transport.** Output goes out as server-sent events. The phase 3 stream keeps only the newest value of a topic, which would lose terminal output, so a terminal needs its own ordered stream or an extension that resumes from an offset. Mind the limit of six connections. Keystrokes come in by POST. This avoids WebSockets, which the standard library does not have.
-- **Page.** Vendor xterm.js as a static file. This would be the project's first outside library. Check it against the content security policy before relying on it: the policy blocks inline styles, which some xterm.js renderers may need. This has not been tested.
-
-Done when: closing and reopening the page resumes the same shell with its scrollback, and the card refuses to open while its switch is off.
-
-Ask the owner first: a terminal is a full shell as the server user. Confirm they want it before starting.
-
 ### Phase 7: more cards
 
 Each of these is independent and ships on its own: a service and log viewer (`systemctl --user`, `journalctl`), a process manager that can stop a process, a text editor on top of the Files service, and notifications.
@@ -106,10 +104,10 @@ Each of these is independent and ships on its own: a service and log viewer (`sy
 | Question | Recommended | Status |
 | --- | --- | --- |
 | Floating windows or cards? | Cards | Decided: cards |
-| Server dependencies | Standard library only, no build step | Not confirmed |
+| Server dependencies | Standard library only, no build step | Not confirmed. The page has one library, xterm.js, which the owner chose |
 | Who can reach it | SSH tunnel only | Decided: SSH tunnel only |
 | Browsers signed in at once | One, for as long as the launcher runs | Decided: one per launch |
-| Terminal | Yes, behind sign-in and a switch | Not confirmed |
+| Terminal | Yes, behind sign-in and a switch | Decided: yes |
 
 ## Working on it
 

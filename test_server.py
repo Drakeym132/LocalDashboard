@@ -1,4 +1,6 @@
+import hmac
 import http.client
+import base64
 import io
 import json
 import logging
@@ -23,7 +25,8 @@ from services.events import Events
 from services.monitor import Linux, Monitor, top_processes
 from services.files import Files
 from services.settings import Settings
-from services.switches import Switches
+from services.switches import SwitchedOff, Switches
+from services import terminal
 
 
 class FakeCodex:
@@ -83,7 +86,7 @@ class DashboardTest(unittest.TestCase):
         self.addCleanup(site.server_close)
         self.addCleanup(site.shutdown)
         self.port = site.server_port
-        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])
+        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])['session']
         return app
 
     def connect(self):
@@ -221,6 +224,11 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(file.stat().st_mode & 0o777, 0o600)
         for secret in (token, session):
             self.assertNotIn(secret, file.read_text())
+        # What proves the server to the page is not let in, and differs for every question.
+        proof = json.loads(file.read_text())['proof']
+        self.assertFalse(works(proof))
+        self.assertEqual(app.auth.prove('a'), hmac.new(proof.encode(), b'a', 'sha256').hexdigest())
+        self.assertNotEqual(app.auth.prove('a'), app.auth.prove('b'))
         self.assertTrue(Auth(file).signed_in(f'Bearer {session}'))  # A restart of the server keeps the session.
         # The end of an earlier launch, noticed late, leaves this one alone. Its own end stops the session.
         app.auth.finish('earlier')
@@ -246,7 +254,7 @@ class DashboardTest(unittest.TestCase):
         word, token = lines.getvalue().split()
         self.assertEqual(word, 'dashboard-ready')
         self.assertRegex(token, '^[A-Za-z0-9_-]{43}$')
-        self.session = 'Bearer '+app.auth.sign_in(token)
+        self.session = 'Bearer '+app.auth.sign_in(token)['session']
         app.events.publish('status', {'n':1})
         _, answer, following = self.listen('status')
         self.assertEqual(following()['data'], {'n':1})
@@ -544,6 +552,197 @@ class DashboardTest(unittest.TestCase):
             app.switches.file.write_text('{"file-writes":true}')
             self.assertEqual(app.files.list({'path':''})['changes'], 'Files')
             self.assertTrue((self.folder/'user/Files').is_dir())
+
+    def terminals(self, on=True):
+        """A terminal service whose shells are /bin/sh in an empty home folder, to leave the real one alone."""
+        home = self.folder/'shell-home'
+        home.mkdir()
+        env = patch.dict(os.environ, HOME=str(home), PS1='$ ', INVOCATION_ID='x')
+        account = patch.object(terminal.pwd, 'getpwuid', return_value=SimpleNamespace(pw_shell='/bin/sh'))
+        for patched in (env, account):
+            patched.start()
+            self.addCleanup(patched.stop)
+        for name in ('ENV', 'BASH_ENV'):
+            os.environ.pop(name, None)
+        switches = Switches(self.folder/'switched')
+        switches.file.write_text(json.dumps({'terminal':on}))
+        auth = Auth(self.folder/'shell-launch')
+        auth.sign_in(auth.launch()[1])
+        service = terminal.Terminal(switches, auth)
+        def end():
+            for shell in list(service.shells.values()):
+                shell.end()
+        self.addCleanup(end)
+        return service, home
+
+    def read(self, service, number, until, at=0):
+        """What a page that starts at a position is sent, up to some text or the end."""
+        output, events = b'', []
+        stream = service.stream(str(number), str(at), 'n'*36)
+        proof = service.auth.prove(f'terminal/{number}/{at}/'+'n'*36)
+        self.assertEqual(next(stream), f'data: {{"proof":"{proof}"}}\n\n')
+        limit = time.monotonic()+8
+        for event in stream:
+            self.assertLess(time.monotonic(), limit, output)
+            if not event.startswith('data: '):
+                continue
+            events.append(json.loads(event[6:]))
+            output += base64.b64decode(events[-1].get('output', ''))
+            if until and until in output:
+                break
+        stream.close()
+        return output, events
+
+    def test_terminal(self):
+        service, home = self.terminals()
+        self.assertEqual(service.view(), {'shells':[]})
+        number = service.open({'cols':91, 'rows':33})['shell']
+        def run(text):
+            service.type({'shell':number, 'text':text})
+        # A terminal of its own, in the home folder, with the size asked for and nothing about the service.
+        run('stty size; pwd; umask; echo "[$TERM][$INVOCATION_ID]"; tty >/dev/null && echo is-a-"tty"\n')
+        output, _ = self.read(service, number, b'is-a-tty')
+        for part in (b'33 91', str(home.resolve()).encode(), b'0022', b'[xterm-256color][]'):
+            self.assertIn(part, output.replace(str(home).encode(), str(home.resolve()).encode()))
+        service.resize({'shell':number, 'cols':50, 'rows':20})
+        run('stty size; echo re"sized"\n')
+        self.assertIn(b'20 50', self.read(service, number, b'resized')[0])
+        # Ctrl-C reaches what is running, and not the shell.
+        run('sleep 60\n')
+        time.sleep(.3)
+        run('\x03')
+        # A shell may drop what is typed before it is back at its prompt.
+        time.sleep(.3)
+        run('echo after=$?\n')
+        self.read(service, number, b'after=130')
+        # Pipes end quietly, as they don't when SIGPIPE is ignored.
+        run('(trap; while echo y; do :; done; echo "status" $? >&2) 2>&1 | head -1; echo pi"ped"\n')
+        self.assertNotIn(b'roken pipe', self.read(service, number, b'piped')[0])
+        run('echo "h\u00e9llo \U0001f600" | wc -c; echo cou"nted"\n')
+        self.assertRegex(self.read(service, number, b'counted')[0], rb'\s12\r')
+        self.assertEqual(service.view(), {'shells':[number]})
+        run('exit 7\n')
+        _, events = self.read(service, number, None)
+        self.assertEqual(events[-1], {'ended':7})
+        self.assertEqual(service.view(), {'shells':[]})
+        with self.assertRaises(ValueError):
+            run('x')
+
+    def test_terminal_resumes(self):
+        """A shell goes on without a page, and the next page gets all of it, or only what it missed."""
+        service, _ = self.terminals()
+        number = service.open({'cols':80, 'rows':24})['shell']
+        service.type({'shell':number, 'text':'echo fi"rst"\n'})
+        first, events = self.read(service, number, b'first')
+        at = events[-1]['at']
+        self.assertEqual(at, len(first))
+        self.assertFalse(any(event['old'] for event in events))
+        # Nobody is watching now.
+        service.type({'shell':number, 'text':'sleep .3; echo se"cond"\n'})
+        time.sleep(.8)
+        missed, events = self.read(service, number, b'second', at)
+        self.assertFalse(any(event['old'] or event['fresh'] for event in events))
+        everything, events = self.read(service, number, b'second')
+        self.assertEqual(everything[:len(first+missed)], first+missed)
+        # It has all been seen, so nothing in it is to be answered again.
+        self.assertTrue(all(event['old'] for event in events))
+        # A position the shell never reached, as after the server was restarted.
+        self.assertTrue(self.read(service, number, b'second', 10**9)[1][0]['fresh'])
+
+    def test_terminal_keeps_the_latest(self):
+        service, _ = self.terminals()
+        with patch.object(terminal, 'KEEP', 20000):
+            number = service.open({'cols':80, 'rows':24})['shell']
+            service.type({'shell':number, 'text':'i=0; while [ $i -lt 9000 ]; do echo line$i; i=$((i+1)); done; echo fin"ished"\n'})
+            shell = service.shells[number]
+            limit = time.monotonic()+8
+            while b'finished' not in shell.output and time.monotonic() < limit:
+                time.sleep(.02)
+            self.assertLessEqual(len(shell.output), 20000)
+            output, events = self.read(service, number, b'finished')
+        self.assertTrue(events[0]['fresh'])
+        self.assertRegex(output, rb'^line\d+\r\n')
+        self.assertIn(b'line8999\r\nfinished', output)
+
+    def test_terminal_closes(self):
+        """Closing a shell ends what runs in it, even if that ignores being hung up on."""
+        service, _ = self.terminals()
+        number = service.open({'cols':80, 'rows':24})['shell']
+        service.type({'shell':number, 'text':"trap '' HUP; echo $$ rea\"dy\"; while :; do sleep 1; done\n"})
+        output, _ = self.read(service, number, b'ready')
+        pid = int(re.search(rb'(\d+) ready', output)[1])
+        shell = service.shells[number]
+        self.assertEqual(shell.process.pid, pid)
+        service.close({'shell':number})
+        self.assertEqual(service.view(), {'shells':[]})
+        limit = time.monotonic()+6
+        while shell.code is None and time.monotonic() < limit:
+            time.sleep(.05)
+        self.assertEqual(shell.code, -9)
+        self.assertIsNone(shell.master)
+        # Something in the background keeps the terminal and goes on printing, and the shell still counts as ended.
+        number = service.open({'cols':80, 'rows':24})['shell']
+        service.type({'shell':number, 'text':"(trap '' HUP; i=0; while [ $i -lt 40 ]; do echo tick; sleep .1; i=$((i+1)); done) & exit 0\n"})
+        started = time.monotonic()
+        self.assertEqual(self.read(service, number, None)[1][-1], {'ended':0})
+        self.assertLess(time.monotonic()-started, 3)
+
+    def test_terminal_refuses(self):
+        service, _ = self.terminals()
+        for window in ({}, {'cols':80}, {'cols':1, 'rows':24}, {'cols':80, 'rows':0}, {'cols':'80', 'rows':24}, {'cols':1001, 'rows':5}, {'cols':True, 'rows':5}):
+            with self.assertRaises(ValueError, msg=window):
+                service.open(window)
+        with patch.object(terminal, 'SHELLS', 1):
+            number = service.open({'cols':80, 'rows':24})['shell']
+            with self.assertRaises(ValueError):
+                service.open({'cols':80, 'rows':24})
+        for data in ({'shell':number}, {'shell':number, 'text':5}, {'shell':99, 'text':'x'}, {'shell':str(number), 'text':'x'}, {'text':'x'}):
+            with self.assertRaises(ValueError, msg=data):
+                service.type(data)
+        # Turning the switch off stops input at once, and output at the next event.
+        stream = service.stream(str(number), '0', 'n'*36)
+        next(stream)
+        service.switches.file.write_text('{"terminal":false}')
+        service.shells[number].write(b'echo hidden\n')
+        self.assertEqual([event for event in stream if event.startswith('data')], [])
+        for route, action in service.routes.items():
+            args = [str(number), '0', 'n'*36] if route.startswith('GET /api/terminal/') else [] if route.startswith('GET') else [{'shell':number, 'text':'x', 'cols':80, 'rows':24}]
+            with self.assertRaises(SwitchedOff, msg=route):
+                action(*args)
+
+    def test_terminal_over_http(self):
+        """The switch and the session guard every route, and only the page with a terminal may have inline styles."""
+        self.terminals()
+        app = self.serve()
+        link = self.connect()
+        calls = [('/api/terminal', None), ('/api/terminal/1/0/'+'n'*36, None), ('/api/terminal/open', {'cols':80, 'rows':24}),
+                 ('/api/terminal/type', {'shell':1, 'text':'x'}), ('/api/terminal/resize', {'shell':1, 'cols':80, 'rows':24}), ('/api/terminal/close', {'shell':1})]
+        def policy():
+            link.request('GET', '/')
+            answer = link.getresponse()
+            answer.read()
+            return answer.headers['Content-Security-Policy']
+        for path, data in calls:
+            self.assertEqual(self.ask(link, path, data)[0], 403, path)
+        self.assertNotIn('unsafe', policy())
+        app.switches.file.write_text('{"terminal":true}')
+        for path, data in calls:
+            self.assertEqual(self.ask(self.connect(), path, data, Authorization='Bearer wrong')[0], 403, path)
+        self.assertEqual(json.loads(self.ask(link, '/api/terminal')[1]), {'shells':[]})
+        self.assertIn("style-src 'self' 'unsafe-inline'", policy())
+        # Without a question of its own, a page could be given an old answer.
+        for path in ('/api/terminal/1/0', '/api/terminal/1/0/', '/api/terminal/1/0/short'):
+            self.assertEqual(self.ask(link, path)[0], 404, path)
+        # A browser that signed in before there were proofs is told what to do.
+        shell = json.loads(self.ask(link, '/api/terminal/open', {'cols':80, 'rows':24})[1])['shell']
+        launch = json.loads(app.auth.file.read_text())
+        app.auth.file.write_text(json.dumps({key:value for key, value in launch.items() if key != 'proof'}))
+        status, body = self.ask(link, f'/api/terminal/{shell}/0/'+'n'*36)
+        self.assertEqual((status, b'SignalLab.command' in body), (400, True))
+        self.assertEqual(self.ask(link, '/api/terminal/close', {'shell':shell})[0], 200)
+        self.assertNotIn('script-src', policy())
+        for name in ('xterm.js', 'addon-fit.js', 'xterm.css'):
+            self.assertIsNotNone(server.asset('/vendor/'+name), name)
 
     def test_rename(self):
         app, root = self.writable()

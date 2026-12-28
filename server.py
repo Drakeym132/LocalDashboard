@@ -18,6 +18,7 @@ from services.files import Files
 from services.monitor import Linux, Monitor
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
+from services.terminal import Terminal
 
 BASE = Path(__file__).resolve().parent
 STATE = Path.home() / '.local/state/signallab-dashboard'
@@ -50,6 +51,8 @@ def asset(path):
 
 # The page runs only its own files. A downloaded file runs nothing and is kept from the page's storage, whatever it holds.
 PAGE = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+# xterm.js writes its styles into the page. Scripts stay as restricted as they are without it.
+TERMINAL = PAGE+"; style-src 'self' 'unsafe-inline'"
 DOWNLOAD = "default-src 'none'; frame-ancestors 'none'; sandbox"
 PIECE = 65536
 
@@ -92,7 +95,7 @@ class App:
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
         self.services = [events, self.monitor, chat(state, events), Settings(state/'config', events),
-                         self.switches, self.files, *extra]
+                         self.switches, self.files, Terminal(self.switches, self.auth), *extra]
         self.routes = [(re.compile(route), action) for service in self.services for route, action in service.routes.items()]
         # Only paths under /api/ are looked up here, and all of them need a session.
         if not all(re.match('(GET|POST) /api/', route.pattern) for route, _ in self.routes):
@@ -138,9 +141,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(*header)
         self.end_headers()
 
-    def reply(self, data, status=200, mime='application/json'):
+    def reply(self, data, status=200, mime='application/json', policy=PAGE):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
-        self.begin(status, mime, ('Content-Length', str(len(body))))
+        self.begin(status, mime, ('Content-Length', str(len(body))), policy=policy)
         # The socket's timeout covers a whole write, so send large files in pieces.
         for start in range(0, len(body), PIECE):
             self.wfile.write(body[start:start+PIECE])
@@ -231,10 +234,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.app.auth.signed_in(self.headers.get('Authorization'))
 
     def sign_in(self, data):
-        session = self.server.app.auth.sign_in(data.get('token'))
-        if not session:
+        secrets = self.server.app.auth.sign_in(data.get('token'))
+        if not secrets:
             return self.reply({'error': 'This sign-in link was already used.'}, 403)
-        self.reply({'session': session})
+        self.reply(secrets)
 
     def answer(self, action, args):
         try:
@@ -261,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith('/download/'):
             return self.download(self.path[10:])
         if self.path == '/':
-            return self.reply(self.server.app.page(), mime=TYPES['.html'])
+            policy = TERMINAL if self.server.app.switches.view()['terminal'] else PAGE
+            return self.reply(self.server.app.page(), mime=TYPES['.html'], policy=policy)
         found = asset(self.path)
         if found:
             return self.reply(found[0].read_bytes(), mime=found[1])

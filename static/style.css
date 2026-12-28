@@ -287,6 +287,18 @@ pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-s
 .wait{font-size:13px;color:var(--gray);animation:pulse 1.2s ease-in-out infinite alternate}
 @keyframes pulse{to{opacity:.5}}
 
+/* Terminal. xterm.js measures its own letters, so none of the page's type settings may reach them. */
+.shell .screen{flex:1;min-height:0;margin:0 var(--inset) var(--inset);border-radius:14px;background:#12141d;overflow:hidden}
+.shell .screen:focus-within{outline:2px solid var(--bubble-focus-ring);outline-offset:1px}
+/* The padding is here because the fit addon allows only for this element's own. */
+.shell .xterm{height:100%;padding:12px 6px 12px 14px;letter-spacing:0}
+.shell .xterm .xterm-viewport{background:none}
+.shell textarea{min-height:0}
+.shell .panel-heading .pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.notice-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0;padding:0 var(--inset) 12px;font-size:13px}
+.notice-bar span{margin-right:auto}
+.notice-bar .bubble-button{padding:8px 14px}
+
 /* Dialogs */
 dialog{color:var(--ink);border:0;padding:0;width:min(520px,94vw);max-height:86vh}
 dialog[open]{display:flex;flex-direction:column}
@@ -336,6 +348,7 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .grip{display:none}
   .system{height:440px}
   .chat{height:540px}
+  .shell{height:480px}
 }
 @media(max-width:540px){
   .tuner.tuner,#glass,#glass+.control-divider{display:none}

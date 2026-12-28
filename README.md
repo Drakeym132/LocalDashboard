@@ -30,6 +30,8 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 | `static/apps/monitor/` | System status, Activity, Network and Top processes |
 | `static/apps/chat/` | Codex chat |
 | `static/apps/files/` | Files |
+| `static/apps/terminal/` | Terminal |
+| `static/vendor/` | xterm.js 6.0.0 and its fit addon 0.11.0, which draw the terminal. Copied unchanged from npm, apart from file names |
 | `server.py` | Request handling, and the list of services |
 | `services/` | One file per service: readings, chat, settings, files, sign-in, switches and the event stream |
 | `preview.py` | The same server on a local port, with sample readings and no Codex |
@@ -118,7 +120,7 @@ Double-click `mac/SignalLab.command` on your Mac and enter your SSH destination.
 
 The launcher opens the dashboard in your browser, signed in. Each launch picks a new port, so use the page it opens and not a bookmark. The sign-in ends when you close the launcher or open it again, so one browser is signed in at a time. Your layout, settings and open chat are kept on the server and carry over.
 
-On the server, the launcher runs `~/dashboard/launch.py`, which prints a token that works once. The page trades it for a session, which it keeps in that address's own storage and sends as a header. `/run/user/1000/dashboard.launch` holds digests of both. To sign the browser out from the server, delete that file.
+On the server, the launcher runs `~/dashboard/launch.py`, which prints a token that works once. The page trades it for a session, which it keeps in that address's own storage and sends as a header. `/run/user/1000/dashboard.launch` holds digests of both, and the secret with which the server proves itself to the page. To sign the browser out from the server, delete that file.
 
 ### Files
 
@@ -136,12 +138,22 @@ The trash is `~/.local/share/Trash` on the server, and it is never emptied for y
 mv ~/.local/share/Trash/files/report.txt ~/report.txt && rm ~/.local/share/Trash/info/report.txt.trashinfo
 ```
 
+### Terminal
+
+The Terminal card is a real shell on the server, as your own user. It is offered while the `terminal` switch is on. A shell goes on when you close the page or the launcher, and the next page picks it up with its last 2 MB of output. Use the + button for more shells, up to eight, and the X button to close one and stop what runs in it.
+
+Shells end when the dashboard service restarts, so each deploy ends them. Linux also stops the service, and the shells with it, once you are signed in nowhere on the server, neither at the machine nor over SSH. To prevent that, run `loginctl enable-linger` on the server once. For work that must outlast a restart, use `tmux` or `systemd-run --user` in the shell.
+
+If the connection drops, close the page and open `SignalLab.command` again rather than reloading. Another program on the Mac could take over the old address. An open Terminal card notices, and sends such a program nothing you type, but a page loaded from that address would be the other program's own. Control characters are removed from what you paste, so a command copied from a web page waits for you to press Return.
+
+With the switch on, whoever holds your sign-in can do all that you can on the server, including turning on the other switches. In the preview, the switch in the preview's own `state/` folder opens shells on your Mac.
+
 ### Switches
 
-Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal` and `process-control`. Only `file-writes` is used so far. Set one to `true` and refresh the page. The dashboard itself can't change them.
+Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal` and `process-control`. `process-control` isn't used yet. Set one to `true` and refresh the page. The dashboard itself can't change them, though a shell opened in it can.
 
 ## Privacy
 
 - The live dashboard listens on the user's Unix socket. Only forward it to loopback on a trusted Mac. Other programs on that Mac can reach the forwarded port, but get only the page's own files, which hold nothing private, so keep it that way in `static/`. This doesn't protect against a program that can already use your SSH key or read your browser's data.
 - Chat uses the server account's Codex allowance and read-only sandbox. It can read files. Prompts go to Codex. The dashboard's chat history lives outside this repository in `~/.local/state/signallab-dashboard/`, in addition to Codex's own session history. The card layout and display settings are in `config/settings.json` in the same folder.
-- Keep credentials, local addresses, chat data and machine-specific launchers out of commits. The Inter font is bundled under the license in `Inter-LICENSE.txt`.
+- Keep credentials, local addresses, chat data and machine-specific launchers out of commits. The Inter font is bundled under the license in `Inter-LICENSE.txt`, and xterm.js under the one in `static/vendor/xterm-LICENSE.txt`.
