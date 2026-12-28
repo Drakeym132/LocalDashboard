@@ -20,6 +20,9 @@ state/
 chats/
 auth.json
 
+# Desert photos, which are Apple's and stay on your own machines
+/static/desert/
+
 # Python and editors
 __pycache__/
 *.py[cod]

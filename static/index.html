@@ -6,6 +6,7 @@
   <title>SignalLab · Server dashboard</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/bubble-glass.css">
+  <link rel="stylesheet" href="/glass.css">
   <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/art.js" defer></script>
   <script src="/app.js" defer></script>
@@ -13,32 +14,35 @@
 <body>
 <canvas id="landscape" aria-hidden="true"></canvas>
 <main>
-  <header class="control control--static">
-    <div class="brand">
-      <svg viewBox="0 0 36 36" width="35" height="35" aria-hidden="true">
-        <rect width="36" height="36" rx="11" fill="#252337"/>
-        <circle cx="24.5" cy="10.5" r="3.1" fill="#ffbc92"/>
-        <path d="M6.5 24.5 14 11.8 21.5 24.5M18 24.5l5-8.2 5.2 8.2" stroke="white" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <h1>SignalLab</h1>
-    </div>
-    <div class="host"><i data-icon="server"></i><span id="host">Server</span></div>
-    <div id="connection" role="status"><span></span><b>Connecting</b></div>
-    <button class="bubble-button round" id="prefs" title="Display settings" aria-label="Display settings"><i data-icon="settings"></i></button>
-  </header>
-  <section class="hero" aria-label="Server time">
-    <div id="clock">
-      <div class="zone"><i data-icon="clock"></i> Server time <span id="zone"></span></div>
-      <div class="time"><span id="time">--:--:--</span><small id="meridiem"></small></div>
+  <header class="hero">
+    <h1 class="sr-only">SignalLab</h1>
+    <div class="bar">
       <div id="date"></div>
+      <div class="toolbar">
+        <div class="uptime control control--static"><i data-icon="uptime"></i> Uptime <strong id="uptime">—</strong></div>
+        <div class="control control--static status"><i data-icon="server"></i><span id="host">Server</span><div id="connection" role="status"><span></span><b>Connecting</b></div></div>
+        <div class="control group">
+          <button class="control-segment" id="glass" title="Glass settings" aria-label="Glass settings" aria-controls="tuner"><i data-icon="sliders"></i></button>
+          <span class="control-divider"></span>
+          <button class="control-segment" id="prefs" title="Display settings" aria-label="Display settings"><i data-icon="settings"></i></button>
+          <span class="control-divider"></span>
+          <button class="control-segment" id="info" title="System details" aria-label="System details"><i data-icon="info"></i></button>
+        </div>
+      </div>
     </div>
-    <div class="uptime control control--static"><i data-icon="uptime"></i> Uptime <strong id="uptime">—</strong></div>
-  </section>
+    <div class="lower">
+      <div class="time"><span id="time">--:--</span><small id="meridiem"></small></div>
+      <div class="scrub control control--static">
+        <button id="live" title="Return to the current time">Live</button>
+        <input type="range" id="hour" min="0" max="1435" step="5" aria-label="Background time of day">
+        <output id="hour-label" for="hour"></output>
+      </div>
+    </div>
+  </header>
   <div class="grid">
     <section class="panel system control control--static">
       <div class="panel-heading">
         <i data-icon="activity"></i><h2>System status</h2>
-        <button class="bubble-button round" id="info" title="System details" aria-label="System details"><i data-icon="info"></i></button>
       </div>
       <div class="tiles">
         <button class="bubble-tile metric cpu" data-metric="cpu">
@@ -103,6 +107,10 @@
     </section>
   </div>
 </main>
+<section class="bubble-tile tuner" id="tuner" aria-label="Glass settings" hidden>
+  <header><i data-icon="sliders"></i><h2>Glass</h2><button class="bubble-button" id="glass-reset" title="Return to the saved defaults">Reset</button><button class="bubble-button" id="glass-save" hidden>Save as default</button><button class="bubble-button round" id="glass-close" aria-label="Close glass settings"><i data-icon="close"></i></button></header>
+  <div class="knobs"><span></span><small>Frost</small><small>Tint</small></div>
+</section>
 <dialog id="modal" class="bubble-modal">
   <div class="panel-heading"><h2 id="modal-title"></h2><button class="bubble-button round" id="close" aria-label="Close"><i data-icon="close"></i></button></div>
   <div id="content"></div>

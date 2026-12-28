@@ -1,13 +1,30 @@
 """Run the UI on a Mac or Linux machine with simulated data and no Codex calls."""
 from http.server import ThreadingHTTPServer
+import json
 import math
 import time
 import webbrowser
 
-from server import Handler, ASSETS, BASE
+from server import Handler, ASSETS, BASE, PHOTOS
 
 PORT = 8766
 HOSTS = {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}
+
+GLASS = BASE/'static/glass.css'
+LAYERS = ('card', 'tile', 'pill', 'menu')
+
+
+def save_glass(values):
+    """Write the Glass tile's settings, whole numbers from 0 to 100, as the defaults in glass.css."""
+    keys = {f'{layer}-{kind}' for layer in LAYERS for kind in ('frost', 'tint')}
+    if (not isinstance(values, dict) or set(values) != keys
+            or any(type(v) is not int or not 0 <= v <= 100 for v in values.values())):
+        raise ValueError('Invalid glass settings.')
+    lines = [f"  --{layer}-frost:{values[layer+'-frost']/100:g};--{layer}-tint:{values[layer+'-tint']/100:g};\n" for layer in LAYERS]
+    draft = GLASS.with_suffix('.tmp')
+    draft.write_text('/* Default glass settings, written by Save as default in the Glass tile. */\n:root{\n'
+                     + ''.join(lines) + '}\n', encoding='utf-8')
+    draft.replace(GLASS)
 
 
 def hour(now):
@@ -57,14 +74,28 @@ class Preview(Handler):
             return self.reply(dict(active=None, phase='', recent=[], messages=[]))
         if self.path == '/':
             page = (BASE/'static'/ASSETS['/'][0]).read_text(encoding='utf-8')
-            page = page.replace('SignalLab</h1>', 'SignalLab · Preview</h1>')
             page = page.replace('Ask Codex anything…', 'Preview only · Codex is offline')
+            page = page.replace('id="glass-save" hidden', 'id="glass-save"')
             return self.reply(page.encode(), mime=ASSETS['/'][1])
-        if self.path in ASSETS:
+        if self.path in ASSETS or self.path in PHOTOS:
             return super().do_GET()
         self.reply({}, 404)
 
     def do_POST(self):
+        if self.path == '/api/glass':
+            if (not self.valid() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
+                    or self.headers.get('Content-Type') != 'application/json' or self.headers.get('X-Dashboard') != '1'):
+                return self.reply({}, 403)
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 1024:
+                    return self.reply({'error': 'Invalid request size.'}, 413)
+                save_glass(json.loads(self.rfile.read(length)))
+                return self.reply({})
+            except ValueError as exc:
+                return self.reply({'error': str(exc)}, 400)
+            except OSError:
+                return self.reply({'error': 'Could not write glass.css.'}, 500)
         self.reply({'error':'Local preview only. Chat is available on the live server.'}, 403)
 
 

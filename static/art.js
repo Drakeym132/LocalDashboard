@@ -1,6 +1,7 @@
 'use strict'
-// Paint a mountain lake behind the whole page, lit for the hour of the day.
-// scene.set(hour) takes 0 to 24. The horizon sits at --horizon, set in style.css.
+// Show a mountain lake or desert dunes behind the whole page, lit for the hour of the day.
+// The lake is painted. The desert fades through the photos in static/desert.
+// scene.set(hour, place) takes 0 to 24 and 'lake' or 'desert'.
 const scene = (() => {
   const canvas = document.getElementById('landscape')
   // Each ridge is [crest color, base color], from the farthest to the nearest.
@@ -31,24 +32,87 @@ const scene = (() => {
     const i = keys.findIndex(([t]) => t > hour), [t0,a] = keys[i-1], [t1,b] = keys[i]
     return Object.fromEntries(Object.keys(a).map(k => [k, mix(a[k],b[k],(hour-t0)/(t1-t0))]))
   }
-  const isNight = hour => hour < 5.9 || hour >= 18.9
+  // Desert photos by the hour each one is lit for. Each holds, then fades into the next.
+  const photos = [[2.5,16],[5.4,1],[6.2,2],[6.9,3],[8,4],[9.3,5],[10.7,6],[12.3,7],[13.8,8],[15.2,9],[16.5,10],[17.6,11],[18.4,12],[19.1,13],[20.5,14],[23.5,15]]
+  // The main color of each photo, in file order. The glass can take on this tint.
+  const tints = ['#557dba','#a8786c','#ae7956','#cbaa87','#c3ab8f','#c3aa8f','#cfbca1','#c2a67c','#b59a74','#a98a68','#a38067','#8f6a78','#4e6290','#29354f','#314160','#27344f']
+  const loaded = {}
+  let missing = false
+  function load(id) {
+    if (loaded[id]) return loaded[id]
+    const image = loaded[id] = new Image()
+    image.onload = paint
+    // Without the photos, show the lake.
+    image.onerror = () => { missing = true; paint() }
+    image.src = '/desert/'+id+'.jpg'
+    return image
+  }
+  // The two photos around this hour, and how far the first has faded into the second.
+  function blend() {
+    const next = photos.findIndex(([t]) => t > hour), n = photos.length
+    const [t0,a] = photos[next<0 ? n-1 : (next+n-1)%n], [t1,b] = photos[Math.max(next,0)]
+    const t = Math.max(0,((hour-t0+24)%24)/((t1-t0+24)%24)*2-1), fade = t*t*(3-2*t)
+    return [a,b,fade]
+  }
+  function paintPhotos(w,h) {
+    const [a,b,fade] = blend()
+    const pair = [load(a),load(b)]
+    // Keep the last picture up until both photos arrive.
+    if (missing || !pair.every(p => p.complete && p.naturalWidth)) return
+    const dark = isNight(hour,place), key = [w,h,a,b,fade.toFixed(2),dark].join()
+    if (key === painted) return
+    painted = key
+    const dpr = Math.min(devicePixelRatio || 1, 2)
+    canvas.width = w*dpr
+    canvas.height = h*dpr
+    const ctx = canvas.getContext('2d')
+    pair.forEach((p,i) => {
+      if (i && !fade) return
+      const scale = Math.max(canvas.width/p.naturalWidth,canvas.height/p.naturalHeight)
+      const pw = p.naturalWidth*scale, ph = p.naturalHeight*scale
+      ctx.globalAlpha = i ? fade : 1
+      ctx.drawImage(p,(canvas.width-pw)/2,(canvas.height-ph)/2,pw,ph)
+    })
+    ctx.globalAlpha = 1
+    ctx.scale(dpr,dpr)
+    haze(ctx,w,dark?'#0a1329':'#eef2fb',.6)
+  }
+  // The desert sky darkens before the lake's does.
+  const isNight = (hour,where) => hour < 5.9 || hour >= (where==='desert' && !missing ? 18.4 : 18.9)
 
-  let hour = 12, painted = ''
+  // A soft haze behind the clock keeps its text readable.
+  function haze(ctx,w,color,strength) {
+    const hero = parseFloat(getComputedStyle(canvas).getPropertyValue('--hero'))
+    ctx.save()
+    ctx.translate(w*.2,hero*.54)
+    ctx.scale(Math.max(w*.44,330),hero*.78)
+    const wash = ctx.createRadialGradient(0,0,0,0,0,1)
+    wash.addColorStop(0,alpha(color,.86*strength))
+    wash.addColorStop(.5,alpha(color,.66*strength))
+    wash.addColorStop(1,alpha(color,0))
+    ctx.fillStyle = wash
+    ctx.fillRect(-1,-1,2,2)
+    ctx.restore()
+  }
+
+  let hour = 12, place = 'lake', moving = false, painted = ''
   function paint() {
     const w = canvas.clientWidth, h = canvas.clientHeight
     if (!w || !h) return
-    const key = [w,h,hour.toFixed(1)].join()
+    if (place==='desert' && !missing) return paintPhotos(w,h)
+    // Draw at a lower resolution while the slider moves, which keeps dragging smooth.
+    const dpr = Math.min(devicePixelRatio || 1, moving ? 1 : 2), key = [w,h,hour.toFixed(1),dpr].join()
     if (key === painted) return
     painted = key
     const dark = isNight(hour), colors = palette(hour)
-    const horizon = parseFloat(getComputedStyle(canvas).getPropertyValue('--horizon'))
-    const dpr = Math.min(devicePixelRatio || 1, 2)
+    const horizon = Math.round(h*.78)
     canvas.width = w*dpr
     canvas.height = h*dpr
     const ctx = canvas.getContext('2d')
     // Ridges are drawn on a 1400-wide stage whose waterline is y=205.
     const W = 1400, H = 205
-    const scale = Math.max(w/W, horizon/245), lift = Math.min(scale,1.35)
+    // Lift stretches the ridges upward so the peaks stay visible above the panels.
+    const scale = Math.max(w/W, horizon/480), lift = horizon/235
     const left = (w-W*scale)*.72, first = -left/scale, last = first+w/scale
     const top = H-horizon/lift
     const stage = () => ctx.setTransform(scale*dpr,0,0,lift*dpr,left*dpr,(horizon-H*lift)*dpr)
@@ -83,7 +147,7 @@ const scene = (() => {
     const share = dark ? ((hour+24-18.9)%24)/11 : (hour-5.9)/13
     const along = Math.max(0,Math.min(1,share))
     const x0 = Math.max(600,first+50), x1 = Math.min(1180,last-60)
-    const sunX = x0+(x1-x0)*along, peak = H-(horizon-124)/lift, sunY = 122-Math.sin(along*Math.PI)*(122-peak)
+    const sunX = x0+(x1-x0)*along, peak = H-(horizon-90)/lift, sunY = 122-Math.sin(along*Math.PI)*(122-peak)
     ctx.save()
     ctx.translate(sunX,sunY)
     ctx.scale(1,scale/lift)
@@ -159,23 +223,15 @@ const scene = (() => {
       ctx.fillRect(x-length/2,horizon+1+y,length,.5+rand()*(1+y/260))
     }
 
-    // A soft haze behind the clock keeps its text readable.
-    ctx.save()
-    ctx.translate(w*.16,horizon*.62)
-    ctx.scale(Math.max(w*.42,330),horizon*.72)
-    const wash = ctx.createRadialGradient(0,0,0,0,0,1)
-    wash.addColorStop(0,alpha(colors.wash,.86))
-    wash.addColorStop(.5,alpha(colors.wash,.66))
-    wash.addColorStop(1,alpha(colors.wash,0))
-    ctx.fillStyle = wash
-    ctx.fillRect(-1,-1,2,2)
-    ctx.restore()
+    haze(ctx,w,colors.wash,1)
 
-    if (!dark && w>640) {
-      stage()
+    // Birds, in the gap between the date and the toolbar.
+    if (!dark && w>1200) {
+      page()
       ctx.strokeStyle = colors.ridges[4][0]
       ctx.lineWidth = 1.5
-      for (const [x,y,s] of [[700,49,7],[723,35,9],[750,43,5],[779,27,5],[680,36,4]]) {
+      for (const [dx,y,s] of [[-50,44,7],[-27,34,9],[0,50,5],[29,28,5],[-70,33,4]]) {
+        const x = w/2-60+dx
         ctx.beginPath()
         ctx.moveTo(x-s,y-s*.36)
         ctx.quadraticCurveTo(x-s*.25,y-s*.3,x,y+s*.3)
@@ -197,5 +253,14 @@ const scene = (() => {
     ctx.fillRect(0,0,canvas.width,canvas.height)
   }
   new ResizeObserver(paint).observe(canvas)
-  return {isNight, set(value) { hour = value%24; paint() }}
+  return {isNight,
+    tint() {
+      if (place!=='desert' || missing) return palette(hour).water[1]
+      const [a,b,fade] = blend()
+      return mix(tints[a-1],tints[b-1],fade)
+    },
+    // Fetch every desert photo ahead of time, so moving through the day is smooth.
+    preload(where) { if (where==='desert' && !missing) photos.forEach(([,id]) => load(id)) },
+    set(value,where,sliding) { hour = value%24; place = where; moving = sliding; paint() }
+  }
 })()

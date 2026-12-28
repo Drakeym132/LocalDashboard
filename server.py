@@ -24,7 +24,10 @@ HOSTS = {'127.0.0.1:8765', 'localhost:8765'}
 ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
           '/app.js': ('app.js', 'text/javascript'), '/art.js': ('art.js', 'text/javascript'),
           '/style.css': ('style.css', 'text/css'), '/bubble-glass.css': ('bubble-glass.css', 'text/css'),
+          '/glass.css': ('glass.css', 'text/css'),
           '/inter.woff2': ('inter.woff2', 'font/woff2')}
+# Optional desert photos, kept out of git. Without them the desert scene shows the lake.
+PHOTOS = {f'/desert/{i}.jpg': (f'desert/{i}.jpg', 'image/jpeg') for i in range(1, 17)}
 PERIOD = 3
 PROC = Path('/proc')
 
@@ -253,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', mime)
-        self.send_header('Cache-Control', 'no-store' if mime != 'font/woff2' else 'private, max-age=86400')
+        self.send_header('Cache-Control', 'private, max-age=86400' if mime in ('font/woff2', 'image/jpeg') else 'no-store')
         self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -273,6 +276,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ASSETS:
             name, mime = ASSETS[self.path]
             return self.reply((BASE/'static'/name).read_bytes(), mime=mime)
+        if self.path in PHOTOS:
+            name, mime = PHOTOS[self.path]
+            photo = BASE/'static'/name
+            return self.reply(photo.read_bytes(), mime=mime) if photo.is_file() else self.reply({}, 404)
         if self.path == '/api/status':
             return self.reply(dict(monitor.latest, now=time.time()))
         if self.path == '/api/history':

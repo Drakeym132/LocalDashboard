@@ -66,9 +66,32 @@ class DashboardTest(unittest.TestCase):
         request = object.__new__(Preview)
         request.headers = {'Host': '127.0.0.1:8766'}
         self.assertTrue(request.valid())
+        request.path = '/api/send'
         with patch.object(request, 'reply') as reply:
             request.do_POST()
             self.assertEqual(reply.call_args.args[1], 403)
+
+    def test_save_glass(self):
+        import preview
+        target = self.folder/'glass.css'
+        values = {f'{layer}-{kind}': 50 for layer in preview.LAYERS for kind in ('frost', 'tint')}
+        request = object.__new__(preview.Preview)
+        request.path = '/api/glass'
+        def post(data, **headers):
+            body = json.dumps(data).encode()
+            request.rfile = io.BytesIO(body)
+            request.headers = {'Host':'127.0.0.1:8766', 'Origin':'http://127.0.0.1:8766', 'X-Dashboard':'1',
+                               'Content-Type':'application/json', 'Content-Length':str(len(body)), **headers}
+            with patch.object(request, 'reply') as reply:
+                request.do_POST()
+            return (reply.call_args.args + (200,))[1]
+        with patch.object(preview, 'GLASS', target):
+            self.assertEqual(post(values, Origin='http://example.com'), 403)
+            for bad in ([], {}, {**values, 'card-frost':101}, {**values, 'card-frost':'1;}'}, {**values, 'extra':1}):
+                self.assertEqual(post(bad), 400)
+            self.assertFalse(target.exists())
+            self.assertEqual(post({**values, 'tile-frost':85}), 200)
+        self.assertIn('--tile-frost:0.85;', target.read_text())
 
     def test_assets_exist(self):
         for name, _ in server.ASSETS.values():

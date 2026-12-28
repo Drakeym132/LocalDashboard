@@ -2,7 +2,6 @@
 const $ = id => document.getElementById(id)
 const icons = {
   settings:'M10 2h4l.7 2.5 2.3 1.3 2.5-.6 2 3.6-1.8 1.9v2.6l1.8 1.9-2 3.6-2.5-.6-2.3 1.3L14 22h-4l-.7-2.5L7 18.2l-2.5.6-2-3.6 1.8-1.9v-2.6L2.5 8.8l2-3.6 2.5.6 2.3-1.3ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
-  clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
   uptime:'M4 10a8.5 8.5 0 1 1 1 7M1 7l3 3 3-3M12 7v5l3 2',
   server:'M4 3h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M4 14h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1v-5q0-1 1-1M7 6.5h.2M7 17.5h.2',
   cpu:'M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
@@ -13,6 +12,7 @@ const icons = {
   activity:'M2 12h5l3-9 4 18 3-9h5',
   pulse:'M12 21 3.5 12a5.7 5.7 0 0 1 8.5-7 5.7 5.7 0 0 1 8.5 7ZM5 13h4l2-4 2 6 2-3h5',
   layers:'M2 7 12 2l10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5',
+  sliders:'M4 7h9m4 0h3M4 17h3m4 0h9M17 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 16v-5m0-4v.25',
   terminal:'M4 5l7 7-7 7m9-1h8',
   history:'M3 12a9 9 0 1 1 2 6M3 6v6h6M12 7v5l3 2',
@@ -39,34 +39,127 @@ async function api(path, data) {
   return json
 }
 
-let stats, offset=0, online=false
-// The scene follows the server's clock. By default, light and dark follow the scene.
+let stats, offset=0, online=false, sliding=false, frame=0
+// The scene follows the server's clock unless a preset or the slider holds it at an hour.
+// By default, light and dark follow the scene.
 const HOURS={dawn:6.6,day:12,dusk:18.2,night:23}
 const systemDark=matchMedia('(prefers-color-scheme: dark)')
 function look(){
   const now=new Date(Date.now()+offset)
   const parts=new Intl.DateTimeFormat('en-US',{timeZone:stats?.zone,hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(now)
   const [h,m]=['hour','minute'].map(type=>+parts.find(p=>p.type===type).value)
-  const hour=HOURS[localStorage.scene]??h+m/60
-  const night=scene.isNight(hour), theme=localStorage.theme
+  const held=HOURS[localStorage.scene]??parseFloat(localStorage.scene), live=isNaN(held), hour=live?h+m/60:held
+  const place=localStorage.place||'lake', night=scene.isNight(hour,place), theme=localStorage.theme
   const dark=theme==='dark'||(theme==='system'?systemDark.matches:theme!=='light'&&night)
   const root=document.documentElement
   const changed=root.classList.contains('dark')!==dark
   root.classList.toggle('dark',dark)
   root.classList.toggle('night',night)
-  scene.set(hour)
+  scene.set(hour,place,sliding)
+  root.style.setProperty('--scene-tint',scene.tint())
+  const minutes=Math.round(hour*60), label=dayTime(minutes)
+  $('hour').value=minutes
+  $('hour').setAttribute('aria-valuetext',label)
+  $('hour-label').textContent=label
+  $('live').setAttribute('aria-pressed',live)
   if(changed&&stats)renderMetrics()
 }
 systemDark.onchange=look
+function dayTime(minutes){
+  const h=Math.floor(minutes/60)%24, m=String(minutes%60).padStart(2,'0')
+  return localStorage.hours==='24'?String(h).padStart(2,'0')+':'+m:(h%12||12)+':'+m+(h<12?' AM':' PM')
+}
+$('hour').oninput=()=>{
+  sliding=true
+  localStorage.scene=$('hour').value/60
+  $('hour-label').textContent=dayTime(+$('hour').value)
+  // Repaint at most once a frame while dragging.
+  frame||=requestAnimationFrame(()=>{frame=0;look()})
+}
+$('hour').onchange=()=>{sliding=false;look()}
+$('hour').onpointerenter=$('hour').onfocus=()=>scene.preload(localStorage.place)
+$('live').onclick=()=>{localStorage.scene='live';look()}
+
+// The Glass tile adjusts how solid each layer is, and how much of the scene's color it takes on.
+// The defaults come from glass.css, which Save as default rewrites when running preview.py.
+const LAYERS={card:'Cards',tile:'Tiles',pill:'Buttons',menu:'Menu buttons'}
+let glass=JSON.parse(localStorage.glass||'{}')
+const knobs=[]
+for(const [layer,title] of Object.entries(LAYERS)){
+  document.querySelector('.knobs').append(node('span',title))
+  for(const kind of ['frost','tint']){
+    const input=node('input','',kind), key=layer+'-'+kind
+    const usual=Math.round(getComputedStyle(document.documentElement).getPropertyValue('--'+key)*100)
+    input.type='range'
+    input.setAttribute('aria-label',title+' '+kind)
+    input.oninput=()=>{
+      glass[key]=+input.value
+      localStorage.glass=JSON.stringify(glass)
+      applyGlass()
+    }
+    knobs.push({input,key,usual})
+    document.querySelector('.knobs').append(input)
+  }
+}
+function applyGlass(){
+  for(const {input,key,usual} of knobs){
+    const value=glass[key]??usual
+    input.value=value
+    input.title=value+'%'
+    document.documentElement.style.setProperty('--'+key,value/100)
+  }
+  $('glass-save').textContent='Save as default'
+  $('glass-save').disabled=knobs.every(({input,usual})=>+input.value===usual)
+}
+$('glass-reset').onclick=()=>{glass={};localStorage.removeItem('glass');applyGlass()}
+$('glass-save').onclick=async()=>{
+  const values=Object.fromEntries(knobs.map(({input,key})=>[key,+input.value]))
+  try{
+    await api('glass',values)
+    for(const knob of knobs)knob.usual=values[knob.key]
+    glass={}
+    localStorage.removeItem('glass')
+    applyGlass()
+    $('glass-save').textContent='Saved'
+  }catch{$('glass-save').textContent='Could not save'}
+}
+const tuner=$('tuner')
+function placeTuner(x,y){
+  tuner.style.left=Math.max(8,Math.min(innerWidth-tuner.offsetWidth-8,x))+'px'
+  tuner.style.top=Math.max(8,Math.min(innerHeight-tuner.offsetHeight-8,y))+'px'
+  tuner.style.right=tuner.style.bottom='auto'
+}
+function showTuner(open){
+  tuner.hidden=!open
+  $('glass').setAttribute('aria-expanded',open)
+  if(open&&localStorage.glassAt)placeTuner(...JSON.parse(localStorage.glassAt))
+}
+function toggleTuner(open){localStorage.glassOpen=open;showTuner(open)}
+$('glass').onclick=()=>toggleTuner(tuner.hidden)
+$('glass-close').onclick=()=>{toggleTuner(false);$('glass').focus()}
+tuner.querySelector('header').onpointerdown=e=>{
+  if(e.target.closest('button'))return
+  const bar=e.currentTarget, box=tuner.getBoundingClientRect(), dx=e.clientX-box.left, dy=e.clientY-box.top
+  bar.setPointerCapture(e.pointerId)
+  bar.onpointermove=e=>placeTuner(e.clientX-dx,e.clientY-dy)
+  bar.onlostpointercapture=()=>{
+    bar.onpointermove=null
+    const {left,top}=tuner.getBoundingClientRect()
+    localStorage.glassAt=JSON.stringify([left,top])
+  }
+}
+applyGlass()
+// Open it from the start where it fits beside or below the cards.
+showTuner(localStorage.glassOpen?localStorage.glassOpen==='true':innerWidth>=1910||innerWidth>960&&innerHeight>=1190)
+
 function clock() {
   if (!stats || !online) return
   const date=new Date(Date.now()+offset)
   const use12=localStorage.hours!=='24'
-  const options={timeZone:stats.zone,hour:use12?'numeric':'2-digit',minute:'2-digit',second:'2-digit',hourCycle:use12?'h12':'h23',timeZoneName:'short'}
+  const options={timeZone:stats.zone,hour:use12?'numeric':'2-digit',minute:'2-digit',hourCycle:use12?'h12':'h23'}
   const values=Object.fromEntries(new Intl.DateTimeFormat('en-US',options).formatToParts(date).map(p=>[p.type,p.value]))
-  $('time').textContent=[values.hour, values.minute, values.second].join(':')
+  $('time').textContent=values.hour+':'+values.minute
   $('meridiem').textContent=values.dayPeriod||''
-  $('zone').textContent=values.timeZoneName
   $('date').textContent=date.toLocaleDateString('en-US',{timeZone:stats.zone,weekday:'long',month:'long',day:'numeric',year:'numeric'})
   const mins=Math.floor((stats.uptime+date.getTime()/1000-stats.sample)/60)
   $('uptime').textContent=(mins>=1440?Math.floor(mins/1440)+'d ':'')+Math.floor(mins%1440/60)+'h '+mins%60+'m'
@@ -172,13 +265,14 @@ function pills(label,options,value,choose){
 $('prefs').onclick=()=>{
   const root=modal('Display settings')
   for(const [id,title,options] of [
-    ['scene','Scene',{live:'Live',dawn:'Dawn',day:'Day',dusk:'Dusk',night:'Night'}],
+    ['place','Scene',{lake:'Lake',desert:'Desert'}],
+    ['scene','Time of day',{live:'Live',dawn:'Dawn',day:'Day',dusk:'Dusk',night:'Night'}],
     ['theme','Appearance',{scene:'Match scene',light:'Light',dark:'Dark',system:'System'}],
     ['hours','Time format',{'12':'12-hour','24':'24-hour'}],
     ['temp','Temperature',{C:'Celsius',F:'Fahrenheit'}]
   ]){
     const row=node('div','','setting')
-    row.append(node('span',title),pills(title,options,options[localStorage[id]]?localStorage[id]:id==='hours'?'12':Object.keys(options)[0],key=>{
+    row.append(node('span',title),pills(title,options,options[localStorage[id]]||id==='scene'&&parseFloat(localStorage.scene)>=0?localStorage[id]:id==='hours'?'12':Object.keys(options)[0],key=>{
       localStorage[id]=key
       look()
       if(stats)renderMetrics()
@@ -481,5 +575,5 @@ send.form.onsubmit=async e=>{
 look()
 refresh()
 setInterval(clock,500)
-window.addEventListener('resize',()=>{if(stats)renderMetrics();detail?.redraw?.()})
+window.addEventListener('resize',()=>{if(!tuner.hidden)showTuner(true);if(stats)renderMetrics();detail?.redraw?.()})
 loadChat()
