@@ -40,7 +40,7 @@
     </div>
   </header>
   <div class="grid">
-    <section class="panel system control control--static">
+    <section class="panel system control control--static" data-tile="system">
       <div class="panel-heading">
         <i data-icon="activity"></i><h2>System status</h2>
       </div>
@@ -72,7 +72,7 @@
         </button>
       </div>
     </section>
-    <section class="panel chat control control--static">
+    <section class="panel chat control control--static" data-tile="chat">
       <div class="panel-heading">
         <i data-icon="terminal"></i><h2>Codex chat</h2>
         <button class="bubble-button round" id="history" title="Chat history" aria-label="Chat history"><i data-icon="history"></i></button>
@@ -104,6 +104,25 @@
           <button class="bubble-button bubble-button--primary round" id="send" aria-label="Send message" title="Send message" disabled><i data-icon="up"></i></button>
         </div>
       </form>
+    </section>
+    <section class="panel charted control control--static" data-tile="activity">
+      <div class="panel-heading">
+        <i data-icon="pulse"></i><h2>Activity</h2>
+      </div>
+    </section>
+    <section class="panel charted control control--static" data-tile="network" hidden>
+      <div class="panel-heading">
+        <i data-icon="network"></i><h2>Network</h2>
+      </div>
+    </section>
+    <section class="panel control control--static" data-tile="processes" hidden>
+      <div class="panel-heading">
+        <i data-icon="layers"></i><h2>Top processes</h2>
+      </div>
+      <div class="rankings">
+        <div><h3>CPU</h3><div class="processes" id="top-cpu"><p>Measuring…</p></div></div>
+        <div><h3>Memory</h3><div class="processes" id="top-memory"><p>Measuring…</p></div></div>
+      </div>
     </section>
   </div>
 </main>

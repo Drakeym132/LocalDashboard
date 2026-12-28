@@ -152,7 +152,6 @@ html:not(.dark) .panel{
   --bubble-button-bg-active:rgb(from var(--pill-fill) r g b/calc(var(--pill-frost)*.15 + var(--pill-tint)*.2))
 }
 .panel-heading{gap:11px;padding:0 var(--inset);height:68px;flex-shrink:0}
-.panel-heading>i{font-size:20px;margin-left:6px}
 h2{font-size:17px;font-weight:620;letter-spacing:-.035em;margin-right:auto}
 h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 
@@ -172,6 +171,47 @@ h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 .network>span{gap:5px;font-size:13px;font-weight:520;white-space:nowrap;margin-left:8px;font-variant-numeric:tabular-nums}
 .network>span i{font-size:16px;color:var(--down)}
 .network>span:last-child i{color:var(--up)}
+
+/* Tile titles are menus. The select covers the title and stays invisible. */
+.pick{position:relative;display:flex;align-items:center;gap:11px;min-width:0;height:36px;margin:0 auto 0 -6px;padding:0 10px 0 12px;border-radius:999px}
+.pick:hover{background:var(--track)}
+.pick:has(select:focus-visible){outline:2px solid var(--bubble-focus-ring)}
+.pick>i{font-size:20px}
+.pick h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick>i:nth-of-type(2){font-size:14px;margin-left:-5px;color:var(--gray)}
+.pick select{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;opacity:0;font:inherit;font-size:16px;cursor:pointer}
+
+/* Charts that fill a tile */
+.charted .history{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 26px 16px}
+.charted .legend{margin-top:0}
+.charted .plot{flex:1;min-height:0;margin-top:8px}
+.charted .plot canvas{position:absolute;inset:0;height:100%}
+.charted .summary{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:10px;font-size:13px;color:var(--gray);font-variant-numeric:tabular-nums}
+
+/* Top processes, by CPU and by memory */
+.rankings{flex:1;min-height:0;overflow:auto;display:grid;grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:var(--gap);padding:0 var(--inset) var(--inset)}
+.rankings>div{display:flex;flex-direction:column;min-height:0;container-type:inline-size}
+.rankings h3{margin:0 0 8px 16px;color:var(--gray)}
+.rankings .processes{flex:1;min-height:0;gap:6px;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(28px,64px)}
+.rankings p{display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:999px;font-size:14px}
+.rankings p:not(.bubble-tile){color:var(--gray)}
+.rankings small{font-size:12px;color:var(--gray)}
+.rankings b{font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap}
+@container(max-width:290px){.rankings small{display:none}}
+
+/* The third spot spans both columns. Where the window is tall enough, it takes the height the top row leaves. */
+.panel:nth-child(3){grid-column:1/-1}
+@media(min-width:861px){
+  .panel:nth-child(3){height:340px}
+  .chat:nth-child(3){height:440px}
+  .system:nth-child(3) .tiles{grid-template-columns:repeat(4,1fr);grid-template-rows:minmax(0,1fr) auto}
+}
+@media(min-width:861px) and (min-height:1000px){
+  .grid{height:calc(100vh - var(--hero) - 24px);grid-template-rows:minmax(440px,680px) minmax(280px,1fr)}
+  .panel,.panel:nth-child(3){height:auto;min-height:0}
+  /* Chat needs more room, so the page scrolls a little if it must. */
+  .grid:has(>.chat:nth-child(3)){height:max(100vh - var(--hero) - 24px,900px);grid-template-rows:minmax(440px,680px) minmax(440px,1fr)}
+}
 
 /* Chat */
 #empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0}
@@ -241,6 +281,7 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 @media(max-width:860px){
   main{width:min(94%,650px)}
   .grid{grid-template-columns:minmax(0,1fr)}
+  .panel{height:380px}
   .system{height:440px}
   .chat{height:540px}
 }
@@ -261,6 +302,11 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .time{font-size:clamp(48px,16vw,78px);gap:7px}
   .panel{border-radius:30px}
   .panel-heading{height:60px}
+  .panel-heading .pills{gap:5px;flex-wrap:nowrap}
+  .panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}
+  .pick{gap:8px;padding:0 6px 0 8px}
+  .rankings{gap:12px}
+  .rankings p{padding:0 12px;font-size:13px}
   .system{height:410px}
   .metric strong{font-size:18px}
   .badge{width:28px;height:28px;font-size:16px}

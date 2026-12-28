@@ -18,6 +18,7 @@ const icons = {
   history:'M3 12a9 9 0 1 1 2 6M3 6v6h6M12 7v5l3 2',
   shield:'M12 2c3 2 6 3 8 3v7q0 6-8 10-8-4-8-10V5c2 0 5-1 8-3Zm-3 10 2 2 4-4',
   plus:'M12 4v16M4 12h16', up:'M12 20V4m-7 7 7-7 7 7', down:'M12 4v16m-7-7 7 7 7-7',
+  chevron:'M6 9l6 6 6-6',
   close:'M5 5l14 14M5 19 19 5', stop:'M6 6h12v12H6z'
 }
 function icon(el, name) {
@@ -149,8 +150,8 @@ tuner.querySelector('header').onpointerdown=e=>{
   }
 }
 applyGlass()
-// Open it from the start where it fits beside or below the cards.
-showTuner(localStorage.glassOpen?localStorage.glassOpen==='true':innerWidth>=1910||innerWidth>960&&innerHeight>=1190)
+// Open it from the start where it fits beside the cards.
+showTuner(localStorage.glassOpen?localStorage.glassOpen==='true':innerWidth>=1910)
 
 function clock() {
   if (!stats || !online) return
@@ -214,6 +215,7 @@ function renderMetrics(){
   }
   $('rx').textContent=rate(stats.rates?.[0])
   $('tx').textContent=rate(stats.rates?.[1])
+  for(const chart of Object.values(charts))chart.update()
 }
 async function refresh(){
   try{
@@ -295,11 +297,104 @@ const METRICS={
   network:{title:'Network',series:[['Download',4,'--down'],['Upload',5,'--up']],format:rate,facts:()=>[['Interface',stats.interface||'Unavailable']]}
 }
 let detail=null
+// The Activity tile charts these together, all as percentages.
+const ACTIVITY={title:'Activity',series:[METRICS.cpu,METRICS.gpu,METRICS.memory].flatMap(m=>m.series),format:percent}
 document.querySelectorAll('[data-metric]').forEach(btn=>btn.onclick=()=>openMetric(METRICS[btn.dataset.metric]))
 function fact(name,value){
   const row=node('p',name)
   row.append(node('b',value))
   return row
+}
+// A history chart that stays current, with buttons for its time range. The choice is saved under key.
+function liveHistory(metric,key,alive=()=>true){
+  let rows=[], loading=false, minutes=localStorage[key]||'15'
+  const plot=history(metric)
+  const draw=()=>{if(rows.length)plot.draw(rows,+minutes)}
+  const load=async()=>{
+    if(loading)return
+    loading=true
+    try{
+      const data=await api('history')
+      if(alive()){rows=data.rows;draw()}
+    }catch{if(alive()&&!rows.length)plot.fail()}
+    loading=false
+  }
+  const update=()=>{
+    const time=Math.round(stats.sample), last=stats.history.at(-1)
+    // Ask again if the history hasn't arrived or has a gap, such as after a dropped connection.
+    if(!rows.length||time-rows.at(-1)[0]>15)return load()
+    if(time>rows.at(-1)[0])rows.push([time,last[0],last[1],last[2],...(stats.rates||[null,null])])
+    if(rows.length>1200)rows.shift()
+    draw()
+  }
+  const range=pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,value=>{minutes=localStorage[key]=value;draw()})
+  return {range,el:plot.el,draw,load,update}
+}
+// Charts that fill a whole tile. They only fetch and draw while their tile is showing.
+const panels=Object.fromEntries([...document.querySelectorAll('[data-tile]')].map(el=>[el.dataset.tile,el]))
+const charts={}
+for(const [tile,metric] of Object.entries({activity:ACTIVITY,network:METRICS.network})){
+  const chart=liveHistory(metric,tile+'Range')
+  charts[tile]={update(){if(!panels[tile].hidden)chart.update()}}
+  panels[tile].querySelector('.panel-heading').append(chart.range)
+  panels[tile].append(chart.el)
+}
+const processRows=(items,field,format)=>items.map(item=>{
+  const row=node('p','','bubble-tile bubble-tile--soft')
+  row.append(node('span',item.name),node('small','PID '+item.pid),node('b',format(item[field])))
+  return row
+})
+let ranking
+async function rankProcesses(){
+  clearTimeout(ranking)
+  if(panels.processes.hidden)return
+  if(!document.hidden)try{
+    const data=await api('processes')
+    for(const {processes} of [METRICS.cpu,METRICS.memory])$('top-'+processes[0]).replaceChildren(...processRows(data[processes[0]],...processes))
+  }catch{
+    for(const id of ['top-cpu','top-memory'])$(id).replaceChildren(node('p','Could not read processes. Check your SSH connection.'))
+  }
+  clearTimeout(ranking)
+  ranking=setTimeout(rankProcesses,5000)
+}
+
+// Each tile's title is a menu that picks what fills that spot: left, right, then the wide one below.
+// Picking something already on the page swaps the two.
+const USUAL=['system','chat','activity']
+let layout=USUAL
+try{
+  const saved=JSON.parse(localStorage.tiles)
+  if(saved.length===3&&new Set(saved).size===3&&saved.every(tile=>Object.hasOwn(panels,tile)))layout=saved
+}catch{}
+function arrange(){
+  const grid=document.querySelector('.grid')
+  for(const [tile,panel] of Object.entries(panels)){
+    panel.hidden=!layout.includes(tile)
+    panel.querySelector('.pick select').value=tile
+  }
+  // Hidden panels go last, so the visible ones are always the first three.
+  grid.append(...layout.map(tile=>panels[tile]),...Object.values(panels).filter(panel=>panel.hidden))
+  thread.scrollTop=thread.scrollHeight
+  resize()
+  if(stats)renderMetrics()
+  rankProcesses()
+}
+for(const [tile,panel] of Object.entries(panels)){
+  const pick=node('div','','pick'), select=node('select',''), arrow=node('i','')
+  select.append(...Object.entries(panels).map(([value,el])=>new Option(el.querySelector('h2').textContent,value)))
+  select.setAttribute('aria-label','Tile content')
+  select.title='Change this tile'
+  select.onchange=()=>{
+    const next=select.value, spot=layout.indexOf(tile)
+    layout=layout.map((old,i)=>i===spot?next:old===next?tile:old)
+    localStorage.tiles=JSON.stringify(layout)
+    arrange()
+    panels[next].querySelector('.pick select').focus()
+  }
+  icon(arrow,'chevron')
+  const heading=panel.querySelector('.panel-heading')
+  pick.append(heading.querySelector('i'),heading.querySelector('h2'),arrow,select)
+  heading.prepend(pick)
 }
 async function openMetric(metric){
   const root=modal(metric.title)
@@ -309,32 +404,12 @@ async function openMetric(metric){
   const showFacts=()=>facts.replaceChildren(...metric.facts().map(f=>fact(...f)))
   showFacts()
   mine.update=showFacts
-  let rows=[]
   if(metric.series.length){
-    let minutes=localStorage.range||'15'
-    const plot=history(metric)
-    const draw=()=>{if(rows.length)plot.draw(rows,+minutes)}
-    let loading=false
-    const load=async()=>{
-      if(loading)return
-      loading=true
-      try{
-        const data=await api('history')
-        if(detail===mine){rows=data.rows;plot.draw(rows,+minutes)}
-      }catch{if(detail===mine)plot.fail()}
-      loading=false
-    }
-    root.append(pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,key=>{minutes=localStorage.range=key;draw()}),plot.el)
-    mine.redraw=draw
-    mine.update=()=>{
-      showFacts()
-      // Ask again if the history hasn't arrived, such as after a dropped connection.
-      if(!rows.length)return load()
-      const time=Math.round(stats.sample), last=stats.history.at(-1)
-      if(time>rows.at(-1)[0])rows.push([time,last[0],last[1],last[2],...(stats.rates||[null,null])])
-      draw()
-    }
-    load()
+    const chart=liveHistory(metric,'range',()=>detail===mine)
+    root.append(chart.range,chart.el)
+    mine.redraw=chart.draw
+    mine.update=()=>{showFacts();chart.update()}
+    chart.load()
   }
   root.append(facts)
   if(metric.processes){
@@ -346,11 +421,7 @@ async function openMetric(metric){
       try{
         const data=await api('processes')
         if(detail!==mine)return
-        list.replaceChildren(...data[field].map(item=>{
-          const row=node('p','','bubble-tile bubble-tile--soft')
-          row.append(node('span',item.name),node('small','PID '+item.pid),node('b',format(item[field])))
-          return row
-        }))
+        list.replaceChildren(...processRows(data[field],field,format))
       }catch{
         if(detail!==mine)return
         list.replaceChildren(node('p','Could not read processes. Check your SSH connection.'))
@@ -448,7 +519,7 @@ function history(metric){
     hover=points.reduce((best,r,i)=>Math.abs(r[0]-t)<Math.abs(points[best][0]-t)?i:best,0)
     draw()
   }
-  canvas.onpointerleave=canvas.onblur=()=>{hover=null;draw()}
+  canvas.onpointerleave=canvas.onblur=()=>{hover=null;if(points.length)draw()}
   canvas.onkeydown=e=>{
     const move={ArrowLeft:-1,ArrowRight:1}[e.key]
     if(!move||!points.length)return
@@ -584,6 +655,7 @@ send.form.onsubmit=async e=>{
   }catch(err){error(err.message)}
   finally{pending=false;updateButton();loadChat()}
 }
+arrange()
 look()
 refresh()
 setInterval(clock,500)

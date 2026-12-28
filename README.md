@@ -30,6 +30,8 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Drag the slider beside the clock to see any time of day, and select Live to return to the current time. The Glass tile, opened from the sliders button in the toolbar, adjusts the frost and tint of the cards, tiles and buttons. When you run `preview.py`, its Save as default button writes the current settings to `static/glass.css`, so you can commit and deploy them. Display settings can switch between the lake and the desert, hold a time of day, or choose the appearance separately.
 
+Select a tile's title to change what that spot shows: System status, Codex chat, Activity, Network or Top processes. Choosing one that is already on the page swaps the two. The arrangement is saved in the browser. In a tall window the third tile fills the space below the others; in a shorter one, scroll down to it.
+
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
 The desert scene fades through 16 photos named `1.jpg` to `16.jpg` in `static/desert/`, ordered from before sunrise to late night. The macOS Mojave wallpapers belong to Apple, so git ignores that folder. Without the photos, the Desert setting shows the lake. To use them on the live server, copy them there once.
