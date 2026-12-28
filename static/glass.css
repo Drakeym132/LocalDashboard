@@ -1,7 +1,7 @@
 /* Default glass settings, written by Save as default in the Glass tile. */
 :root{
-  --card-frost:0.8;--card-tint:0;
+  --card-frost:0.74;--card-tint:0;
   --tile-frost:0.85;--tile-tint:0.04;
-  --pill-frost:1;--pill-tint:0.03;
-  --menu-frost:0.58;--menu-tint:0;
+  --pill-frost:1;--pill-tint:0;
+  --menu-frost:0.48;--menu-tint:0;
 }
