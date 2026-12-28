@@ -1,6 +1,6 @@
 // Codex chat: ask the server's read-only Codex, follow its progress and return to earlier chats.
 import {build,icon,node} from '/shell/ui.js'
-import {api,preview} from '/shell/api.js'
+import {api,preview,verify} from '/shell/api.js'
 import {live} from '/shell/live.js'
 import {save,settings} from '/shell/settings.js'
 import {watch} from '/shell/stream.js'
@@ -142,6 +142,7 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
       if(active===current)await api('stop',{id})
       else{
         const prompt=promptBox.value.trim()
+        await verify()
         const sent=await api('send',{id,prompt})
         active=sent.id
         if(current===id){

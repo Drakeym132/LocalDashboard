@@ -1,7 +1,7 @@
 // Terminal: shells that run on the server and go on when this page is closed. Offered while the terminal switch is on.
 // xterm.js, in /vendor/, draws the shell and turns keys into what it expects to be sent.
 import {build,node} from '/shell/ui.js'
-import {api,proof,session} from '/shell/api.js'
+import {api,outdated,proof,session,stranger} from '/shell/api.js'
 
 const controls=`
   <div class="pills" data-ref="shells" role="group" aria-label="Shells"></div>
@@ -108,7 +108,7 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
     await drawn
     if(source!==mine)return
     muted=false
-    if(!localStorage.proof)return say('Open SignalLab.command again to use the terminal.')
+    if(!localStorage.proof)return say(outdated)
     const question=number+'/'+at+'/'+crypto.randomUUID()
     try{
       const answer=await fetch('/api/terminal/'+question,{headers:session(),signal:mine.signal,cache:'no-store'})
@@ -134,7 +134,7 @@ export default {id:'terminal',title:'Terminal',icon:'terminal',className:'shell'
           else if(data.proof!==await proof('terminal/'+question)){
             if(source!==mine)return
             disconnect()
-            return say('Something other than your server answered. Close this page and open SignalLab.command again.')
+            return say(stranger)
           }else if(source===mine){
             // The tunnel holds both this stream and the port, so while the stream lasts, no other program can have the port.
             live=true

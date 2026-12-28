@@ -1,7 +1,7 @@
 // Files: browse one folder on the server and all that is in it. Select a file to preview or download it.
 // While the server's file-writes switch is on, files can also be uploaded, renamed and moved to the trash.
 import {build,fact,icon,node} from '/shell/ui.js'
-import {api,session} from '/shell/api.js'
+import {api,session,verify} from '/shell/api.js'
 import {live} from '/shell/live.js'
 import {modal} from '/shell/modal.js'
 import {save,settings} from '/shell/settings.js'
@@ -66,7 +66,11 @@ function send(file,path,progress){
   const request=new XMLHttpRequest()
   let stopped=false
   const done=(async()=>{
+    await verify()
+    if(stopped)return
     const {url}=await api('files/upload',{path,name:file.name,size:file.size})
+    // Again, since what follows is the file itself.
+    await verify()
     if(stopped)return
     await new Promise((resolve,reject)=>{
       request.open('POST',url)

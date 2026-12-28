@@ -122,6 +122,8 @@ The launcher opens the dashboard in your browser, signed in. Each launch picks a
 
 On the server, the launcher runs `~/dashboard/launch.py`, which prints a token that works once. The page trades it for a session, which it keeps in that address's own storage and sends as a header. `/run/user/1000/dashboard.launch` holds digests of both, and the secret with which the server proves itself to the page. To sign the browser out from the server, delete that file.
 
+If the connection drops, close the page and open `SignalLab.command` again rather than reloading. Another program on the Mac could take over the old address. An open page checks that your server is the one answering before it sends a chat message, a file or anything typed in the terminal. But a page loaded from that address would be the other program's own.
+
 ### Files
 
 The Files card shows your home folder on the server and all that is in it. Select a file to see its text or image, or to download it. Hidden files and folders, whose names start with a dot, are left out because they often hold keys and passwords. Neither they nor anything outside the folder can be reached through a link.
@@ -144,7 +146,7 @@ The Terminal card is a real shell on the server, as your own user. It is offered
 
 Shells end when the dashboard service restarts, so each deploy ends them. Linux also stops the service, and the shells with it, once you are signed in nowhere on the server, neither at the machine nor over SSH. To prevent that, run `loginctl enable-linger` on the server once. For work that must outlast a restart, use `tmux` or `systemd-run --user` in the shell.
 
-If the connection drops, close the page and open `SignalLab.command` again rather than reloading. Another program on the Mac could take over the old address. An open Terminal card notices, and sends such a program nothing you type, but a page loaded from that address would be the other program's own. Control characters are removed from what you paste, so a command copied from a web page waits for you to press Return.
+Control characters are removed from what you paste, so a command copied from a web page waits for you to press Return.
 
 With the switch on, whoever holds your sign-in can do all that you can on the server, including turning on the other switches. In the preview, the switch in the preview's own `state/` folder opens shells on your Mac.
 

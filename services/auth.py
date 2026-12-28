@@ -28,6 +28,7 @@ class Auth:
     token and the session. The proof is there as it is, since the server has to use it, but it lets nobody in."""
     def __init__(self, file):
         self.file = file
+        self.routes = {'GET /api/(proof/[A-Za-z0-9_-]{20,64})': self.answer}
 
     def read(self):
         try:
@@ -79,8 +80,12 @@ class Auth:
         """The answer to a page's question that only this server and that page can work out."""
         proof = self.read().get('proof')
         if not proof:
-            raise ValueError('Open SignalLab.command again to use the terminal.')  # Signed in before there were proofs.
+            raise ValueError('Open SignalLab.command again, since this sign-in is from before an update.')
         return hmac.new(proof.encode(), question.encode(), hashlib.sha256).hexdigest()
+
+    def answer(self, question):
+        """For a page that is about to send something private. Other uses of prove start their questions differently."""
+        return {'proof': self.prove(question)}
 
     def current(self):
         """What identifies the launch's session, or '' before signing in. It can't be used to sign in."""

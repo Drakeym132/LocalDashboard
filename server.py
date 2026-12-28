@@ -94,7 +94,7 @@ class App:
         self.events = events = Events()
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
-        self.services = [events, self.monitor, chat(state, events), Settings(state/'config', events),
+        self.services = [self.auth, events, self.monitor, chat(state, events), Settings(state/'config', events),
                          self.switches, self.files, Terminal(self.switches, self.auth), *extra]
         self.routes = [(re.compile(route), action) for service in self.services for route, action in service.routes.items()]
         # Only paths under /api/ are looked up here, and all of them need a session.

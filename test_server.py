@@ -239,6 +239,24 @@ class DashboardTest(unittest.TestCase):
         file.write_text('broken')
         self.assertFalse(works(session))
 
+    def test_proof(self):
+        """Only the server that signed a page in can answer its question, and it answers nobody else."""
+        app = self.serve()
+        link = self.connect()
+        secret = json.loads(app.auth.file.read_text())['proof']
+        question = 'proof/'+'q'*36
+        status, body = self.ask(link, '/api/'+question)
+        self.assertEqual((status, json.loads(body)), (200, {'proof':hmac.new(secret.encode(), question.encode(), 'sha256').hexdigest()}))
+        self.assertNotIn(secret.encode(), body)
+        self.assertNotEqual(self.ask(link, '/api/proof/'+'r'*36)[1], body)
+        self.assertEqual(self.ask(link, '/api/'+question, Authorization='Bearer wrong')[0], 403)
+        # What it answers here can't be used to pose as the terminal's stream.
+        for path in ('/api/proof/', '/api/proof/short', '/api/proof/terminal/1/0/'+'n'*36, '/api/proof/'+'q'*65):
+            self.assertEqual(self.ask(link, path)[0], 404, path)
+        # Signing in again changes the secret.
+        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])['session']
+        self.assertNotEqual(self.ask(link, '/api/'+question)[1], body)
+
     def test_launch(self):
         """launch.py's launch lasts as long as its connection, and streams stop with it."""
         app = self.serve()

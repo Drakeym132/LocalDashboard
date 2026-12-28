@@ -67,7 +67,7 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 
 - **Server.** `services/terminal.py` owns the pseudo-terminals. A thread per shell reads all it prints and keeps the last 2 MB, whether or not a page is there. Shells start through a small Python program that gives them a controlling terminal and undoes ignored signals, which `pty.fork` can't do safely in a threaded server.
 - **Transport.** Each shell has its own ordered event stream, `/api/terminal/<shell>/<position>`, which starts at any position still kept. The card holds one such stream, for the shell it shows, and none while the page is hidden. Keys go by POST, one request at a time so that they stay in order.
-- **Proof.** After the tunnel drops, another program can take the port, and the open page would send it what is typed. Signing in therefore gives the page a second secret that it never sends. Each stream carries a new question, and the card draws and sends nothing until `Auth.prove` has answered it. `proof` in `shell/api.js` is the page's half. Chat and uploads don't check it yet.
+- **Proof.** After the tunnel drops, another program can take the port, and the open page would send it what is typed. Signing in therefore gives the page a second secret that it never sends. Each stream carries a new question, and the card draws and sends nothing until `Auth.prove` has answered it. `proof` in `shell/api.js` is the page's half. Chat messages and uploads ask a question of their own just before they are sent, with `verify()`, because they have no stream to rely on. That leaves the moment between the answer and the sending, in which the tunnel would have to drop and the port be taken.
 - **Pasting.** xterm.js doesn't filter pasted text, and an escape code in it can end the paste early, so that a shell runs the rest. The card removes control characters first.
 - **Questions.** Programs ask the terminal things, and xterm.js answers as if typing. The server marks output that a page was sent before as `old`, and the card answers nothing in it. Otherwise each reload would type old answers into the shell.
 - **Page.** xterm.js is the project's first outside library, unchanged in `static/vendor/` and fetched only when the card opens. It adds style elements, so the page's policy allows inline styles while the switch is on. Scripts are as restricted as before.
@@ -81,7 +81,7 @@ Follow these so that an app keeps working as the shell changes:
 - Add title bar controls to `ctx.heading`.
 - Listen for shell signals with `ctx.on`, which ends them when the card closes. The signals are in `shell/hub.js`: `status` (a reading arrived or the server didn't answer), `redraw` (colors, units or sizes changed), `settings` (some settings changed, here or in another browser) and `layout` (cards moved or resized).
 - Return a function from `mount` that stops timers and requests. The shell calls it when the card is removed or swapped out.
-- Read the server's latest readings from `live` in `shell/live.js`, and call the server with `api()` from `shell/api.js`.
+- Read the server's latest readings from `live` in `shell/live.js`, and call the server with `api()` from `shell/api.js`. Call `verify()` right before sending anything private.
 - Follow anything that changes with `watch(topic, fn)` from `shell/stream.js`, and call the function it returns when the app stops. Do not poll.
 
 ## What is left
