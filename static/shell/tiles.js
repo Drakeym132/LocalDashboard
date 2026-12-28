@@ -2,9 +2,10 @@
 // Drag a card's right or bottom edge to resize it, and its title bar to move it. The cards after it flow around it.
 // A card's title is a menu that changes its app or removes the card, and the + button in the toolbar adds one.
 import {$,icon,node} from '/shell/ui.js'
-import {emit} from '/shell/hub.js'
+import {emit,on} from '/shell/hub.js'
 import {apps,launch} from '/shell/apps.js'
 import {modal} from '/shell/modal.js'
+import {save as keep,settings} from '/shell/settings.js'
 
 const COLUMNS=12, NARROWEST=4, SHORTEST=2, TALLEST=6
 const USUAL=[{app:'system',w:5,h:3},{app:'chat',w:7,h:3},{app:'activity',w:12,h:2}]
@@ -16,15 +17,25 @@ const whole=(n,least,most)=>Number.isInteger(n)&&n>=least&&n<=most
 function saved(){
   try{
     // Before cards could be resized, the layout was three app IDs.
-    const cards=JSON.parse(localStorage.tiles).map((card,i)=>typeof card==='string'?{...USUAL[i],app:card}:card)
+    const cards=settings.tiles.map((card,i)=>typeof card==='string'?{...USUAL[i],app:card}:card)
     if(cards.length&&new Set(cards.map(card=>card.app)).size===cards.length&&cards.every(({app,w,h})=>
       Object.hasOwn(apps,app)&&whole(w,NARROWEST,COLUMNS)&&whole(h,SHORTEST,TALLEST)))return cards.map(({app,w,h})=>({app,w,h}))
   }catch{}
   return USUAL.map(card=>({...card}))
 }
 // In page order. Each card is {app, w, h}: an app ID, a width in columns and a height in rows.
-let layout=saved()
-const save=()=>{localStorage.tiles=JSON.stringify(layout)}
+let layout=[], dragging=false
+// Give the settings a copy, because dragging changes the cards in layout.
+const save=()=>keep({tiles:layout.map(card=>({...card}))})
+// Show the saved layout. A drag in progress is left to finish.
+export function restore(){
+  if(dragging)return
+  const next=saved()
+  if(JSON.stringify(next)===JSON.stringify(layout))return
+  layout=next
+  arrange()
+}
+on('settings',keys=>{if(keys.includes('tiles'))restore()})
 const cardOf=id=>layout.find(card=>card.app===id)
 function size(panel,card){
   panel.style.setProperty('--w',card.w)
@@ -62,6 +73,7 @@ function frame(id){
   heading.onpointerdown=e=>{
     if(e.button||small.matches||e.target.closest('.pick,button,select,input,.pills'))return
     let last=panel, moved=false
+    dragging=true
     heading.setPointerCapture(e.pointerId)
     heading.onpointermove=e=>{
       const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('.grid>.panel')
@@ -80,7 +92,9 @@ function frame(id){
     heading.onlostpointercapture=()=>{
       heading.onpointermove=null
       panel.classList.remove('moving')
+      dragging=false
       if(moved){save();arrange()}
+      else restore()
     }
   }
   for(const [axis,label] of [['x','width'],['y','height'],['xy','size']]){
@@ -91,6 +105,7 @@ function frame(id){
       e.preventDefault()
       const card=cardOf(id), gap=parseFloat(getComputedStyle(grid).columnGap)
       let drawing=0
+      dragging=true
       grip.setPointerCapture(e.pointerId)
       panel.classList.add('sizing')
       grip.onpointermove=e=>{
@@ -111,6 +126,7 @@ function frame(id){
       grip.onlostpointercapture=()=>{
         grip.onpointermove=null
         panel.classList.remove('sizing')
+        dragging=false
         save()
         emit('layout')
         emit('redraw')
@@ -120,7 +136,7 @@ function frame(id){
   }
   return {panel,heading}
 }
-export function arrange(){
+function arrange(){
   const ids=layout.map(card=>card.app)
   for(const id of Object.keys(open))if(!ids.includes(id)){
     open[id].stop()

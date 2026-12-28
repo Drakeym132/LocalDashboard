@@ -1,8 +1,7 @@
-// Display settings: scene, time of day, appearance and units. Each choice is saved in the browser.
+// Display settings: scene, time of day, appearance and units. Each choice is saved on the server.
 import {$,node,pills} from '/shell/ui.js'
-import {emit} from '/shell/hub.js'
-import {look} from '/shell/look.js'
 import {modal} from '/shell/modal.js'
+import {save,settings} from '/shell/settings.js'
 
 $('prefs').onclick=()=>{
   const {root}=modal('Display settings')
@@ -14,11 +13,7 @@ $('prefs').onclick=()=>{
     ['temp','Temperature',{C:'Celsius',F:'Fahrenheit'}]
   ]){
     const row=node('div','','setting')
-    row.append(node('span',title),pills(title,options,options[localStorage[id]]||id==='scene'&&parseFloat(localStorage.scene)>=0?localStorage[id]:id==='hours'?'12':Object.keys(options)[0],key=>{
-      localStorage[id]=key
-      look()
-      emit('redraw')
-    }))
+    row.append(node('span',title),pills(title,options,options[settings[id]]||id==='scene'&&parseFloat(settings.scene)>=0?settings[id]:id==='hours'?'12':Object.keys(options)[0],key=>save({[id]:key})))
     root.append(row)
   }
 }

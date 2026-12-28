@@ -2,9 +2,10 @@
 // The defaults come from glass.css, which Save as default rewrites when running preview.py.
 import {$,node} from '/shell/ui.js'
 import {api,preview} from '/shell/api.js'
+import {on} from '/shell/hub.js'
+import {save,settings} from '/shell/settings.js'
 
 const LAYERS={card:'Cards',tile:'Tiles',pill:'Buttons',menu:'Menu buttons'}
-let glass=JSON.parse(localStorage.glass||'{}')
 const knobs=[]
 for(const [layer,title] of Object.entries(LAYERS)){
   document.querySelector('.knobs').append(node('span',title))
@@ -13,18 +14,14 @@ for(const [layer,title] of Object.entries(LAYERS)){
     const usual=Math.round(getComputedStyle(document.documentElement).getPropertyValue('--'+key)*100)
     input.type='range'
     input.setAttribute('aria-label',title+' '+kind)
-    input.oninput=()=>{
-      glass[key]=+input.value
-      localStorage.glass=JSON.stringify(glass)
-      applyGlass()
-    }
+    input.oninput=()=>save({glass:{...settings.glass,[key]:+input.value}})
     knobs.push({input,key,usual})
     document.querySelector('.knobs').append(input)
   }
 }
-function applyGlass(){
+export function applyGlass(){
   for(const {input,key,usual} of knobs){
-    const value=glass[key]??usual
+    const value=settings.glass?.[key]??usual
     input.value=value
     input.title=value+'%'
     document.documentElement.style.setProperty('--'+key,value/100)
@@ -32,15 +29,15 @@ function applyGlass(){
   $('glass-save').textContent='Save as default'
   $('glass-save').disabled=knobs.every(({input,usual})=>+input.value===usual)
 }
-$('glass-reset').onclick=()=>{glass={};localStorage.removeItem('glass');applyGlass()}
+$('glass-reset').onclick=()=>save({glass:null})
+on('settings',keys=>{if(keys.includes('glass'))applyGlass()})
 $('glass-save').hidden=!preview
 $('glass-save').onclick=async()=>{
   const values=Object.fromEntries(knobs.map(({input,key})=>[key,+input.value]))
   try{
     await api('glass',values)
     for(const knob of knobs)knob.usual=values[knob.key]
-    glass={}
-    localStorage.removeItem('glass')
+    save({glass:null})
     applyGlass()
     $('glass-save').textContent='Saved'
   }catch{$('glass-save').textContent='Could not save'}
@@ -70,7 +67,6 @@ tuner.querySelector('header').onpointerdown=e=>{
     localStorage.glassAt=JSON.stringify([left,top])
   }
 }
-applyGlass()
 // Open it from the start where it fits beside the cards.
 showTuner(localStorage.glassOpen?localStorage.glassOpen==='true':innerWidth>=1910)
 // Keep it inside the window.

@@ -2,6 +2,7 @@
 import {node,pills} from '/shell/ui.js'
 import {api} from '/shell/api.js'
 import {live} from '/shell/live.js'
+import {settings} from '/shell/settings.js'
 import {rate} from '/apps/monitor/metrics.js'
 
 // A history chart that stays current, with buttons for its time range. The choice is saved under key.
@@ -50,7 +51,7 @@ function history(metric){
   el.append(legend,box,summary)
   let points=[],from=0,to=1,hover=null
   const pad={left:metric.format===rate?70:42,right:6,top:28,bottom:22}
-  const at=t=>new Date(t*1000).toLocaleTimeString('en-US',{timeZone:live.stats.zone,hour:'numeric',minute:'2-digit',second:'2-digit',hourCycle:localStorage.hours==='24'?'h23':'h12'})
+  const at=t=>new Date(t*1000).toLocaleTimeString('en-US',{timeZone:live.stats.zone,hour:'numeric',minute:'2-digit',second:'2-digit',hourCycle:settings.hours==='24'?'h23':'h12'})
   function draw(rows,minutes){
     if(rows){
       to=rows.length?rows.at(-1)[0]:Date.now()/1000

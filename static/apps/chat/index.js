@@ -2,6 +2,7 @@
 import {build,icon,node} from '/shell/ui.js'
 import {api,preview} from '/shell/api.js'
 import {live} from '/shell/live.js'
+import {watch} from '/shell/stream.js'
 import {modal} from '/shell/modal.js'
 
 const controls=`
@@ -54,7 +55,7 @@ let draft=''
 export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',size:[7,3],mount(root,ctx){
   const bar=build(ctx.heading,controls), ref=build(root,markup)
   const promptBox=ref('prompt'),thread=ref('thread'),send=ref('send')
-  let current=localStorage.chatId||'',active=null,pending=false,lastRender='',version=0,poll
+  let current=localStorage.chatId||'',active=null,pending=false,lastRender='',version=0
   if(preview)promptBox.placeholder='Preview only · Codex is offline'
   promptBox.value=draft
   function updateButton(){
@@ -84,15 +85,11 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
   }
   async function loadChat(){
     const request=++version
-    clearTimeout(poll)
     try{
       const data=await api('chat/'+current)
       if(request!==version)return
       renderChat(data)
-    }catch{
-      if(request!==version)return
-    }
-    poll=setTimeout(loadChat,active?850:6000)
+    }catch{}  // The server says how chats stand again when the stream is back.
   }
   function switchChat(id){
     current=localStorage.chatId=id
@@ -159,10 +156,11 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
   // Moving a card resets its scrolling, and moving or resizing it can change its width.
   ctx.on('layout',()=>{thread.scrollTop=thread.scrollHeight;resize()})
   resize()
-  loadChat()
+  // The server signals each step of a chat, and how things stand when the page connects.
+  const stop=watch('chat',loadChat)
   return ()=>{
     draft=promptBox.value
-    clearTimeout(poll)
+    stop()
     version++
   }
 }}

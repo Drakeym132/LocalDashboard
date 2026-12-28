@@ -1,19 +1,15 @@
-// The server's latest readings, fetched every 3 seconds.
-import {api} from '/shell/api.js'
-import {emit} from '/shell/hub.js'
+// The server's latest readings, which it sends every 3 seconds.
+import {emit,on} from '/shell/hub.js'
+import {watch} from '/shell/stream.js'
 
 // stats is null until the first reading. offset is the server's clock minus this one's, in milliseconds.
 export const live = {stats:null, offset:0, online:false}
-export async function refresh(){
-  let fresh=false
-  try{
-    const next=await api('status')
-    if(!next.sample || next.now-next.sample>12)throw Error('No data')
-    live.stats=next;live.offset=next.now*1000-Date.now()
-    fresh=live.online=true
-  }catch{
-    live.online=false
-  }
-  emit('status',fresh)
-  setTimeout(refresh,3000)
+export function start(){
+  on('lost',()=>{live.online=false;emit('status',false)})
+  watch('status',(stats,now)=>{
+    // The server answers but has stopped taking readings.
+    const fresh=live.online=now-stats.sample<=12
+    if(fresh){live.stats=stats;live.offset=now*1000-Date.now()}
+    emit('status',fresh)
+  })
 }

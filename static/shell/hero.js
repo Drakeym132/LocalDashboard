@@ -2,13 +2,14 @@
 import {$,fact,node} from '/shell/ui.js'
 import {on} from '/shell/hub.js'
 import {live} from '/shell/live.js'
+import {settings} from '/shell/settings.js'
 import {modal} from '/shell/modal.js'
 
 function clock() {
   const stats=live.stats
   if (!stats || !live.online) return
   const date=new Date(Date.now()+live.offset)
-  const use12=localStorage.hours!=='24'
+  const use12=settings.hours!=='24'
   const options={timeZone:stats.zone,hour:use12?'numeric':'2-digit',minute:'2-digit',hourCycle:use12?'h12':'h23'}
   const values=Object.fromEntries(new Intl.DateTimeFormat('en-US',options).formatToParts(date).map(p=>[p.type,p.value]))
   $('time').textContent=values.hour+':'+values.minute

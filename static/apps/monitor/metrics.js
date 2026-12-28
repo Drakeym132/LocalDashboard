@@ -1,11 +1,12 @@
 // What each metric is called, which history columns it charts, and how its values read.
 import {live} from '/shell/live.js'
+import {settings} from '/shell/settings.js'
 
 export const percent=n=>+n.toFixed(1)+'%', gib=n=>(n/2**30).toFixed(1)+' GiB'
 export const size=n=>n<2**30?Math.round(n/2**20)+' MiB':gib(n)
 export function temp(n){
   if(n==null)return ''
-  return ' · '+(localStorage.temp==='F'? Math.round(n*9/5+32)+'°F':n+'°C')
+  return ' · '+(settings.temp==='F'? Math.round(n*9/5+32)+'°F':n+'°C')
 }
 export function rate(n){
   if(n==null)return '—'

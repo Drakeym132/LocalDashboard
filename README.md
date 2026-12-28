@@ -15,7 +15,7 @@ open .
 python3 preview.py
 ```
 
-The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample readings and chat disabled. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview. Use Python 3.9 or newer.
+The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample readings and chat disabled. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
 
 | File | Purpose |
 | --- | --- |
@@ -27,14 +27,15 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 | `static/shell/art.js` | Lake and desert scenes behind the page, lit for the hour of the day |
 | `static/apps/monitor/` | System status, Activity, Network and Top processes |
 | `static/apps/chat/` | Codex chat |
-| `server.py` | Linux telemetry, request handling and Codex integration |
-| `preview.py` | Local development server with simulated data |
+| `server.py` | Request handling, and the list of services |
+| `services/` | One file per service: readings, chat, settings and the event stream |
+| `preview.py` | The same server on a local port, with sample readings and no Codex |
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
 | `systemd/dashboard.service` | Linux user service definition |
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Drag the slider beside the clock to see any time of day, and select Live to return to the current time. The Glass tile, opened from the sliders button in the toolbar, adjusts the frost and tint of the cards, tiles and buttons. When you run `preview.py`, its Save as default button writes the current settings to `static/glass.css`, so you can commit and deploy them. Display settings can switch between the lake and the desert, hold a time of day, or choose the appearance separately.
 
-The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network or Top processes) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement is saved in the browser. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network or Top processes) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement and the display settings are saved on the server, so every browser shows the same dashboard and follows changes made in another. The first browser to open the page after this was added gives the server its own. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
@@ -47,6 +48,8 @@ scp -r static/desert user@host:dashboard/static/
 To adjust the glass, set the knobs described in `bubble-glass.css` from `style.css` instead of editing the copy.
 
 Each card runs an app. An app is a module that exports `{id, title, icon, className, size, mount(root, ctx)}`. `mount` fills `root`, and can return a function that stops the app when its card closes. `ctx.heading` is the card's title bar, and listeners added with `ctx.on` end with the app. `size` is a new card's width in columns and height in rows. To add one, put it in a folder under `static/apps/` and list it in `static/shell/apps.js`. The server serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` file under `static/`, so a new file needs no change to `server.py`.
+
+An app hears from the server with `watch(topic, fn)` from `shell/stream.js`, which calls `fn` with the topic's current value and each new one, over one connection for the whole page. On the server, a service is a class in `services/` with a `routes` dict, listed in `App` in `server.py`. `services/__init__.py` describes what it can do. The preview runs the same services, so a new one appears there too.
 
 Run the tests with `python3 -m unittest -v`. They use a simulated Codex process. The Linux monitoring test requires procfs.
 
@@ -111,5 +114,5 @@ Double-click `mac/SignalLab.command` on your Mac and enter your SSH destination.
 ## Privacy
 
 - The live dashboard listens on the user's Unix socket. Only forward it to loopback on a trusted Mac. Local programs on that Mac can access the forwarded port.
-- Chat uses the server account's Codex allowance and read-only sandbox. It can read files. Prompts go to Codex. The dashboard's chat history lives outside this repository in `~/.local/state/signallab-dashboard/`, in addition to Codex's own session history.
+- Chat uses the server account's Codex allowance and read-only sandbox. It can read files. Prompts go to Codex. The dashboard's chat history lives outside this repository in `~/.local/state/signallab-dashboard/`, in addition to Codex's own session history. The card layout and display settings are in `config/settings.json` in the same folder.
 - Keep credentials, local addresses, chat data and machine-specific launchers out of commits. The Inter font is bundled under the license in `Inter-LICENSE.txt`.

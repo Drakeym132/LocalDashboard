@@ -5,7 +5,7 @@ import {scope} from '/shell/hub.js'
 const dialog=$('modal')
 let showing=null
 // Open the dialog with a title and no content. The view it returns has the content element as root.
-// Listeners added with view.on end when the dialog closes or shows something else, and view.alive() turns false.
+// Listeners added with view.on end, and functions given to view.onclose run, when the dialog closes or shows something else, and view.alive() turns false.
 export function modal(title){
   showing?.end()
   const view=showing={root:$('content'),alive:()=>showing===view,close:()=>dialog.close(),...scope()}

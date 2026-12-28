@@ -1,15 +1,18 @@
-"""Run the UI on a Mac or Linux machine with simulated data and no Codex calls."""
-from http.server import ThreadingHTTPServer
-import json
+"""Run the dashboard on a Mac or Linux machine with simulated readings and no Codex calls.
+
+This is the real server on a TCP port, so a new service or route needs nothing here unless it needs sample data.
+"""
+import argparse
+from http.server import HTTPServer
 import math
+import socket
 import time
 import webbrowser
 
-import server
-from server import Handler, STATIC, asset
+from server import BASE, STATIC, TYPES, App, Connections, Handler
+from services.chat import Chat
 
 PORT = 8766
-HOSTS = {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}
 
 GLASS = STATIC/'glass.css'
 LAYERS = ('card', 'tile', 'pill', 'menu')
@@ -42,73 +45,71 @@ PROCESSES = [dict(pid=pid, name=name, cpu=cpu, memory=mib*1024**2) for pid, name
     (1204, 'sample-web', .8, 410), (1, 'systemd', .1, 14), (1410, 'sample-cache', 0, 655)]]
 
 
-def sample(now):
-    gib = 1024**3
-    interval = int(now // 3)
-    history = [row[1:4] for row in hour(now)[-60:]]
-    return dict(now=now, sample=now, name='Preview', os='Sample data',
-                zone='America/Chicago', uptime=86400 + interval*3 % 86400,
-                cpu=history[-1][0], model='Sample CPU', temp=40,
-                gpu=dict(name='Sample GPU', load=history[-1][1], temp=37,
-                         used=512, total=8192),
-                ram=[6*gib, 16*gib], disk=[74*gib, 256*gib],
-                rates=hour(now)[-1][4:], interface='demo', history=history)
+class Sample:
+    """Stands in for services.monitor.Linux."""
+    def past(self):
+        return hour(time.time())[:-1]
+
+    def read(self):
+        now, gib = time.time(), 1024**3
+        _, cpu, gpu, ram, *rates = hour(now)[-1]
+        return dict(sample=now, name='Preview', os='Sample data',
+                    zone='America/Chicago', uptime=86400 + int(now) % 86400,
+                    cpu=cpu, model='Sample CPU', temp=40,
+                    gpu=dict(name='Sample GPU', load=gpu, temp=37, used=512, total=8192),
+                    ram=[round(ram/100*16*gib), 16*gib], disk=[74*gib, 256*gib], rates=rates, interface='demo')
+
+    def processes(self):
+        return {field: sorted(PROCESSES, key=lambda p: p[field], reverse=True)[:5] for field in ('cpu', 'memory')}
 
 
-class Preview(Handler):
-    def valid(self):
-        host = self.headers.get('Host')
-        return (host in HOSTS and self.headers.get('Origin') in (None, 'http://'+host)
-                and self.headers.get('Sec-Fetch-Site') in (None, 'same-origin', 'none'))
-
-    def do_GET(self):
-        if not self.valid():
-            return self.reply({}, 403)
-        if self.path == '/api/status':
-            return self.reply(sample(time.time()))
-        if self.path == '/api/history':
-            return self.reply({'rows': hour(time.time())})
-        if self.path == '/api/processes':
-            return self.reply({field: sorted(PROCESSES, key=lambda p: p[field], reverse=True)[:5]
-                               for field in ('cpu', 'memory')})
-        if self.path.startswith('/api/chat/'):
-            return self.reply(dict(active=None, phase='', recent=[], messages=[]))
-        if self.path == '/':
-            # The page uses this mark to say that chat is offline and to offer Save as default.
-            page = (STATIC/'index.html').read_text(encoding='utf-8').replace('<html lang="en">', '<html lang="en" data-preview>')
-            return self.reply(page.encode(), mime='text/html; charset=utf-8')
-        if asset(self.path):
-            return super().do_GET()
-        self.reply({}, 404)
-
-    def do_POST(self):
-        if self.path == '/api/glass':
-            if (not self.valid() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
-                    or self.headers.get('Content-Type') != 'application/json' or self.headers.get('X-Dashboard') != '1'):
-                return self.reply({}, 403)
-            try:
-                length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 1024:
-                    return self.reply({'error': 'Invalid request size.'}, 413)
-                save_glass(json.loads(self.rfile.read(length)))
-                return self.reply({})
-            except ValueError as exc:
-                return self.reply({'error': str(exc)}, 400)
-            except OSError:
-                return self.reply({'error': 'Could not write glass.css.'}, 500)
-        self.reply({'error':'Local preview only. Chat is available on the live server.'}, 403)
+class OfflineChat(Chat):
+    def start(self, key, prompt):
+        raise ValueError('Local preview only. Chat is available on the live server.')
 
 
-class Server(ThreadingHTTPServer):
-    request_queue_size = server.Server.request_queue_size
+class Extras:
+    """What only the preview serves: its own mark on the page, and the Glass tile's Save as default."""
+    def __init__(self):
+        self.routes = {'GET /': self.page, 'POST /api/glass': self.glass}
+
+    def page(self):
+        # The page uses this mark to say that chat is offline and to offer Save as default.
+        page = (STATIC/'index.html').read_text(encoding='utf-8').replace('<html lang="en">', '<html lang="en" data-preview>')
+        return page.encode(), TYPES['.html']
+
+    def glass(self, values):
+        save_glass(values)
+        return {}
+
+
+class Server(Connections, HTTPServer):
+    def __init__(self, port, app):
+        super().__init__(('127.0.0.1', port), Handler)
+        self.app = app
+        self.hosts = {f'{name}:{self.server_port}' for name in ('127.0.0.1', 'localhost')}
+
+    def get_request(self):
+        sock, addr = super().get_request()
+        # A reply's headers and body are separate writes. On a kept connection the second would wait to be sent.
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        return sock, addr
 
 
 if __name__ == '__main__':
-    with Server(('127.0.0.1', PORT), Preview) as app:
-        url = f'http://127.0.0.1:{PORT}'
+    options = argparse.ArgumentParser(description='Run the dashboard with sample data.')
+    options.add_argument('--port', type=int, default=PORT)
+    options.add_argument('--no-open', action='store_true', help="don't open a browser")
+    options = options.parse_args()
+    # Git ignores state/. Each port has its own, so that two previews don't share a layout.
+    app = App(BASE/'state'/f'preview-{options.port}', Sample(), OfflineChat, [Extras()])
+    with Server(options.port, app) as server:
+        app.start()
+        url = f'http://127.0.0.1:{options.port}'
         print(f'Preview at {url} with sample data. Press Ctrl-C to stop.', flush=True)
-        webbrowser.open(url)
+        if not options.no_open:
+            webbrowser.open(url)
         try:
-            app.serve_forever()
+            server.serve_forever()
         except KeyboardInterrupt:
             pass

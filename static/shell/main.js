@@ -2,14 +2,17 @@
 import {icons} from '/shell/ui.js'
 import {emit} from '/shell/hub.js'
 import {look} from '/shell/look.js'
-import {refresh} from '/shell/live.js'
-import {arrange} from '/shell/tiles.js'
+import {start} from '/shell/live.js'
+import {load} from '/shell/settings.js'
+import {restore} from '/shell/tiles.js'
 import '/shell/hero.js'
 import '/shell/prefs.js'
-import '/shell/glass.js'
+import {applyGlass} from '/shell/glass.js'
 
 icons(document)
-arrange()
+await load()
+applyGlass()
+restore()
 look()
-refresh()
+start()
 addEventListener('resize',()=>emit('redraw'))
