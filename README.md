@@ -2,6 +2,8 @@
 
 LocalDashboard runs the SignalLab dashboard on a Linux server with live telemetry, a server clock, and read-only Codex chat. The UI is plain HTML, CSS and JavaScript modules, with no build step. The backend and local preview use the Python standard library.
 
+`ROADMAP.md` says where the project is going, what is built, and what each remaining phase needs.
+
 ## Edit on a Mac
 
 If you already have a checkout, open that directory and run `python3 preview.py`. Otherwise, clone from GitHub once the first commit is published.
