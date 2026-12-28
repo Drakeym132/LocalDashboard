@@ -1,0 +1,18 @@
+// The apps the shell can show, in menu order.
+//
+// An app is {id, title, icon, className, mount(root, ctx)}. mount fills root with the app and may return
+// a function that stops it. ctx.heading is the title bar, where an app can add its own controls, and
+// listeners added with ctx.on end when the app closes. An app keeps no element IDs, so it can be open twice.
+import {scope} from '/shell/hub.js'
+import system from '/apps/monitor/system.js'
+import chat from '/apps/chat/index.js'
+import {activity,network} from '/apps/monitor/charts.js'
+import processes from '/apps/monitor/processes.js'
+
+export const apps=Object.fromEntries([system,chat,activity,network,processes].map(app=>[app.id,app]))
+// Start an app inside root. Returns a function that stops it.
+export function launch(app,root,heading){
+  const listeners=scope()
+  const stop=app.mount(root,{heading,on:listeners.on})
+  return ()=>{listeners.end();stop?.()}
+}

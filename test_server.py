@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -123,9 +124,57 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertEqual(received.split(b'\r\n\r\n', 1)[1], body)
 
-    def test_assets_exist(self):
-        for name, _ in server.ASSETS.values():
-            self.assertTrue((server.BASE/'static'/name).is_file(), name)
+    def test_assets(self):
+        for path in ('/', '/shell/main.js', '/apps/chat/index.js', '/bubble-glass.css', '/inter.woff2'):
+            self.assertIsNotNone(server.asset(path), path)
+        for path in ('/../server.py', '/shell/../../server.py', '/%2e%2e/server.py', '/.gitignore', '/shell',
+                     '/shell/', '//shell/main.js', '/shell/main.js?v=1', '/shell/missing.js', '/glass.tmp', ''):
+            self.assertIsNone(server.asset(path), path)
+        with patch.object(server, 'STATIC', self.folder):
+            (self.folder/'notes.txt').write_text('private')
+            (self.folder/'page.html').write_text('public')
+            self.assertIsNone(server.asset('/notes.txt'))
+            self.assertEqual(server.asset('/page.html'), (self.folder/'page.html', 'text/html; charset=utf-8'))
+
+    def test_burst(self):
+        """Requests that arrive together are all answered, as when a page loads its scripts."""
+        import preview
+        with preview.Server(('127.0.0.1', 0), preview.Preview) as app:
+            port = app.server_address[1]
+            threading.Thread(target=app.serve_forever, daemon=True).start()
+            replies = []
+            def fetch():
+                try:
+                    with socket.create_connection(('127.0.0.1', port), timeout=5) as sock:
+                        sock.sendall(f'GET /shell/ui.js HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n'.encode())
+                        replies.append(sock.recv(12))
+                except OSError as exc:
+                    replies.append(exc)
+            with patch.object(preview, 'HOSTS', {f'127.0.0.1:{port}'}):
+                threads = [threading.Thread(target=fetch) for _ in range(40)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+            app.shutdown()
+        self.assertEqual(replies, [b'HTTP/1.0 200']*40)
+
+    def test_imports(self):
+        """Every module a script imports is one the server will serve."""
+        scripts = sorted(server.STATIC.rglob('*.js'))
+        self.assertGreater(len(scripts), 10)
+        for script in scripts:
+            for path in re.findall(r"""^import .*?['"](.+?)['"]$""", script.read_text(encoding='utf-8'), re.M):
+                self.assertIsNotNone(server.asset(path), f'{script.name} imports {path}')
+
+    def test_preview_page(self):
+        import preview
+        request = object.__new__(preview.Preview)
+        request.headers = {'Host': '127.0.0.1:8766'}
+        request.path = '/'
+        with patch.object(request, 'reply') as reply:
+            request.do_GET()
+        self.assertIn(b'<html lang="en" data-preview>', reply.call_args.args[0])
 
     def test_top_processes(self):
         def write(pid, name, ticks, pages):

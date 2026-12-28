@@ -214,9 +214,9 @@ h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 }
 
 /* Chat */
-#empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0}
+.chat .empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0}
 .emblem{width:80px;filter:drop-shadow(0 7px 12px #5531cb33)}
-#empty h3{font-size:23px;letter-spacing:-.045em}
+.chat .empty h3{font-size:23px;letter-spacing:-.045em}
 .suggestions{justify-content:center;gap:12px;margin-top:8px}
 .suggestions i{color:var(--accent)}
 form{margin:0 var(--inset) var(--inset);padding:15px 14px 12px 19px}
@@ -226,15 +226,15 @@ textarea::placeholder{color:var(--gray);opacity:1}
 .actions{margin-top:4px;justify-content:space-between}
 .actions span{gap:6px;font-size:12px;color:var(--gray)}
 .actions span i{font-size:15px}
-#send:disabled{opacity:.38}
-#thread{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;padding:12px 26px 6px;line-height:1.62;font-size:14px}
-#thread article{white-space:pre-wrap;margin-bottom:20px}
-#thread .user{padding:10px 16px;background:var(--accent-tint);margin-left:auto;max-width:88%;width:fit-content}
+.chat .send:disabled{opacity:.38}
+.chat .thread{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;padding:12px 26px 6px;line-height:1.62;font-size:14px}
+.chat .thread article{white-space:pre-wrap;margin-bottom:20px}
+.chat .thread .user{padding:10px 16px;background:var(--accent-tint);margin-left:auto;max-width:88%;width:fit-content}
 .assistant::before{content:"Codex";font-weight:650;display:block;margin-bottom:5px;color:var(--accent)}
 code{font-size:.93em;background:var(--track);padding:2px 5px;border-radius:6px}
 pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-size:13px}
-.notice,#error{color:var(--bad)}
-#error{padding:9px 26px;font-size:13px}
+.notice,.chat .error{color:var(--bad)}
+.chat .error{padding:9px 26px;font-size:13px}
 .wait{font-size:13px;color:var(--gray);animation:pulse 1.2s ease-in-out infinite alternate}
 @keyframes pulse{to{opacity:.5}}
 
@@ -326,8 +326,8 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .metric{padding:11px 14px}
   .network{padding:8px 14px}
   .emblem{width:60px}
-  #empty{gap:7px}
-  #empty h3{font-size:20px}
+  .chat .empty{gap:7px}
+  .chat .empty h3{font-size:20px}
 }
 /* Too narrow for the date and toolbar to share a row, so stack them. */
 @media(min-width:541px) and (max-width:960px){

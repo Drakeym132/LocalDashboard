@@ -5,12 +5,13 @@ import math
 import time
 import webbrowser
 
-from server import Handler, ASSETS, BASE, PHOTOS
+import server
+from server import Handler, STATIC, asset
 
 PORT = 8766
 HOSTS = {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}
 
-GLASS = BASE/'static/glass.css'
+GLASS = STATIC/'glass.css'
 LAYERS = ('card', 'tile', 'pill', 'menu')
 
 
@@ -73,11 +74,10 @@ class Preview(Handler):
         if self.path.startswith('/api/chat/'):
             return self.reply(dict(active=None, phase='', recent=[], messages=[]))
         if self.path == '/':
-            page = (BASE/'static'/ASSETS['/'][0]).read_text(encoding='utf-8')
-            page = page.replace('Ask Codex anything…', 'Preview only · Codex is offline')
-            page = page.replace('id="glass-save" hidden', 'id="glass-save"')
-            return self.reply(page.encode(), mime=ASSETS['/'][1])
-        if self.path in ASSETS or self.path in PHOTOS:
+            # The page uses this mark to say that chat is offline and to offer Save as default.
+            page = (STATIC/'index.html').read_text(encoding='utf-8').replace('<html lang="en">', '<html lang="en" data-preview>')
+            return self.reply(page.encode(), mime='text/html; charset=utf-8')
+        if asset(self.path):
             return super().do_GET()
         self.reply({}, 404)
 
@@ -99,8 +99,12 @@ class Preview(Handler):
         self.reply({'error':'Local preview only. Chat is available on the live server.'}, 403)
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = server.Server.request_queue_size
+
+
 if __name__ == '__main__':
-    with ThreadingHTTPServer(('127.0.0.1', PORT), Preview) as app:
+    with Server(('127.0.0.1', PORT), Preview) as app:
         url = f'http://127.0.0.1:{PORT}'
         print(f'Preview at {url} with sample data. Press Ctrl-C to stop.', flush=True)
         webbrowser.open(url)

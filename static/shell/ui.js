@@ -1,0 +1,67 @@
+// Small pieces of interface shared by the shell and the apps.
+export const $ = id => document.getElementById(id)
+const paths = {
+  settings:'M10 2h4l.7 2.5 2.3 1.3 2.5-.6 2 3.6-1.8 1.9v2.6l1.8 1.9-2 3.6-2.5-.6-2.3 1.3L14 22h-4l-.7-2.5L7 18.2l-2.5.6-2-3.6 1.8-1.9v-2.6L2.5 8.8l2-3.6 2.5.6 2.3-1.3ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  uptime:'M4 10a8.5 8.5 0 1 1 1 7M1 7l3 3 3-3M12 7v5l3 2',
+  server:'M4 3h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M4 14h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1v-5q0-1 1-1M7 6.5h.2M7 17.5h.2',
+  cpu:'M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+  gpu:'M2 4v15m0-13h18q2 0 2 2v7q0 2-2 2H2m6 0v2h8v-2M12 11.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0m3-1.5h4m-4 3h4',
+  memory:'M2 6h20v10h-20zM6 10v2m4-2v2m4-2v2m4-2v2M5 16v3m4-3v3m6-3v3m4-3v3',
+  disk:'M2 14l3-9h14l3 9v5H2zM2 14h20M6 16.5h.2m3 0h.2',
+  network:'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 19h.1',
+  activity:'M2 12h5l3-9 4 18 3-9h5',
+  pulse:'M12 21 3.5 12a5.7 5.7 0 0 1 8.5-7 5.7 5.7 0 0 1 8.5 7ZM5 13h4l2-4 2 6 2-3h5',
+  layers:'M2 7 12 2l10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5',
+  sliders:'M4 7h9m4 0h3M4 17h3m4 0h9M17 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 16v-5m0-4v.25',
+  terminal:'M4 5l7 7-7 7m9-1h8',
+  history:'M3 12a9 9 0 1 1 2 6M3 6v6h6M12 7v5l3 2',
+  shield:'M12 2c3 2 6 3 8 3v7q0 6-8 10-8-4-8-10V5c2 0 5-1 8-3Zm-3 10 2 2 4-4',
+  plus:'M12 4v16M4 12h16', up:'M12 20V4m-7 7 7-7 7 7', down:'M12 4v16m-7-7 7 7 7-7',
+  chevron:'M6 9l6 6 6-6',
+  close:'M5 5l14 14M5 19 19 5', stop:'M6 6h12v12H6z'
+}
+export function icon(el, name) {
+  el.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>'
+}
+// Draw the icon each data-icon element under root names.
+export function icons(root) {
+  root.querySelectorAll('[data-icon]').forEach(el=>icon(el,el.dataset.icon))
+}
+export function node(tag, text, cls) {
+  const el = document.createElement(tag)
+  el.textContent = text
+  if(cls) el.className = cls
+  return el
+}
+// Add an app's own markup to root and draw its icons. Returns a lookup for its data-ref elements,
+// which an app uses in place of IDs so that it can be open more than once.
+export function build(root, markup) {
+  root.insertAdjacentHTML('beforeend',markup)
+  icons(root)
+  return name=>root.querySelector('[data-ref="'+name+'"]')
+}
+export function pills(label,options,value,choose){
+  const group=node('div','','pills')
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label',label)
+  const select=key=>{
+    for(const btn of group.children){
+      btn.dataset.active=btn.dataset.key===key
+      btn.setAttribute('aria-pressed',btn.dataset.active)
+    }
+  }
+  for(const [key,text] of Object.entries(options)){
+    const btn=node('button',text,'control')
+    btn.dataset.key=key
+    btn.onclick=()=>{select(key);choose(key)}
+    group.append(btn)
+  }
+  select(value)
+  return group
+}
+export function fact(name,value){
+  const row=node('p',name)
+  row.append(node('b',value))
+  return row
+}

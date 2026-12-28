@@ -1,0 +1,19 @@
+// Signals between the shell and the apps.
+//   status(fresh)  the server answered with a new reading (fresh), or didn't answer
+//   redraw         colors, units or sizes changed, so charts and readings need repainting
+//   layout         the tiles moved
+const listeners = {}
+// Returns a function that stops listening.
+export function on(name, fn) {
+  const list = listeners[name] ||= []
+  list.push(fn)
+  return () => { list.splice(list.indexOf(fn),1) }
+}
+export function emit(name, ...args) {
+  for (const fn of [...listeners[name] || []]) fn(...args)
+}
+// Listeners that end together, when their app or dialog closes.
+export function scope() {
+  const offs = []
+  return {on: (name, fn) => { offs.push(on(name, fn)) }, end: () => offs.splice(0).forEach(off => off())}
+}

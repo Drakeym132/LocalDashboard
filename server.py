@@ -21,15 +21,25 @@ STATE = HOME / '.local/state/signallab-dashboard'
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'dashboard.sock'
 CODEX = HOME / '.local/bin/codex'
 HOSTS = {'127.0.0.1:8765', 'localhost:8765'}
-ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
-          '/app.js': ('app.js', 'text/javascript'), '/art.js': ('art.js', 'text/javascript'),
-          '/style.css': ('style.css', 'text/css'), '/bubble-glass.css': ('bubble-glass.css', 'text/css'),
-          '/glass.css': ('glass.css', 'text/css'),
-          '/inter.woff2': ('inter.woff2', 'font/woff2')}
-# Optional desert photos, kept out of git. Without them the desert scene shows the lake.
-PHOTOS = {f'/desert/{i}.jpg': (f'desert/{i}.jpg', 'image/jpeg') for i in range(1, 17)}
+STATIC = BASE / 'static'
+TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
+         '.woff2': 'font/woff2', '.jpg': 'image/jpeg'}
 PERIOD = 3
 PROC = Path('/proc')
+
+
+def asset(path):
+    """The file under static/ that a request path names, with its type, or None.
+
+    Each name holds only letters, digits, hyphens and underscores, and only the last has a dot,
+    so a path can't climb out of the folder or reach a hidden file.
+    """
+    if path == '/':
+        path = '/index.html'
+    if re.fullmatch(r'(/[A-Za-z0-9_-]+)+\.[a-z0-9]+', path):
+        file = STATIC / path[1:]
+        if file.suffix in TYPES and file.is_file():
+            return file, TYPES[file.suffix]
 
 
 def cpu_counts(proc=PROC):
@@ -275,13 +285,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid():
             return self.reply({}, 403)
-        if self.path in ASSETS:
-            name, mime = ASSETS[self.path]
-            return self.reply((BASE/'static'/name).read_bytes(), mime=mime)
-        if self.path in PHOTOS:
-            name, mime = PHOTOS[self.path]
-            photo = BASE/'static'/name
-            return self.reply(photo.read_bytes(), mime=mime) if photo.is_file() else self.reply({}, 404)
+        found = asset(self.path)
+        if found:
+            return self.reply(found[0].read_bytes(), mime=found[1])
         if self.path == '/api/status':
             return self.reply(dict(monitor.latest, now=time.time()))
         if self.path == '/api/history':
@@ -319,6 +325,9 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
+    # The page asks for its scripts all at once. Python's usual queue of 5 would turn some of them away.
+    request_queue_size = 128
+
     def get_request(self):
         sock, addr = super().get_request()
         sock.settimeout(10)

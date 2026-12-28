@@ -1,6 +1,6 @@
 # LocalDashboard
 
-LocalDashboard runs the SignalLab dashboard on a Linux server with live telemetry, a server clock, and read-only Codex chat. The UI is plain HTML, CSS and JavaScript. The backend and local preview use the Python standard library.
+LocalDashboard runs the SignalLab dashboard on a Linux server with live telemetry, a server clock, and read-only Codex chat. The UI is plain HTML, CSS and JavaScript modules, with no build step. The backend and local preview use the Python standard library.
 
 ## Edit on a Mac
 
@@ -17,12 +17,14 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 
 | File | Purpose |
 | --- | --- |
-| `static/index.html` | Page structure and labels |
+| `static/index.html` | The shell's page: clock, toolbar, Glass tile and dialog |
 | `static/style.css` | Colors, typography, layout and responsive styles |
 | `static/bubble-glass.css` | Bubble Glass material, copied unchanged from the Vista design system |
 | `static/glass.css` | Default frost and tint settings, written by the Glass tile |
-| `static/art.js` | Lake and desert scenes behind the page, lit for the hour of the day |
-| `static/app.js` | Clock, charts, settings and chat interactions |
+| `static/shell/` | The shell: startup, tiles, settings, the dialog and helpers the apps share |
+| `static/shell/art.js` | Lake and desert scenes behind the page, lit for the hour of the day |
+| `static/apps/monitor/` | System status, Activity, Network and Top processes |
+| `static/apps/chat/` | Codex chat |
 | `server.py` | Linux telemetry, request handling and Codex integration |
 | `preview.py` | Local development server with simulated data |
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
@@ -41,6 +43,8 @@ scp -r static/desert user@host:dashboard/static/
 ```
 
 To adjust the glass, set the knobs described in `bubble-glass.css` from `style.css` instead of editing the copy.
+
+Each tile runs an app. An app is a module that exports `{id, title, icon, className, mount(root, ctx)}`. `mount` fills `root`, and can return a function that stops the app when its tile closes. `ctx.heading` is the tile's title bar, and listeners added with `ctx.on` end with the app. To add one, put it in a folder under `static/apps/` and list it in `static/shell/apps.js`. The server serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` file under `static/`, so a new file needs no change to `server.py`.
 
 Run the tests with `python3 -m unittest -v`. They use a simulated Codex process. The Linux monitoring test requires procfs.
 

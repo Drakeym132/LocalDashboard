@@ -8,8 +8,7 @@
   <link rel="stylesheet" href="/bubble-glass.css">
   <link rel="stylesheet" href="/glass.css">
   <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <script src="/art.js" defer></script>
-  <script src="/app.js" defer></script>
+  <script type="module" src="/shell/main.js"></script>
 </head>
 <body>
 <canvas id="landscape" aria-hidden="true"></canvas>
@@ -39,92 +38,7 @@
       </div>
     </div>
   </header>
-  <div class="grid">
-    <section class="panel system control control--static" data-tile="system">
-      <div class="panel-heading">
-        <i data-icon="activity"></i><h2>System status</h2>
-      </div>
-      <div class="tiles">
-        <button class="bubble-tile metric cpu" data-metric="cpu">
-          <span class="top"><i class="badge" data-icon="cpu"></i><b>CPU</b><strong id="cpu">—</strong></span>
-          <small id="cpu-label">Processor</small>
-          <canvas id="cpu-chart" aria-hidden="true"></canvas>
-        </button>
-        <button class="bubble-tile metric gpu" data-metric="gpu">
-          <span class="top"><i class="badge" data-icon="gpu"></i><b>GPU</b><strong id="gpu">—</strong></span>
-          <small id="gpu-label">Graphics</small>
-          <canvas id="gpu-chart" aria-hidden="true"></canvas>
-        </button>
-        <button class="bubble-tile metric memory" data-metric="memory">
-          <span class="top"><i class="badge" data-icon="memory"></i><b>Memory</b><strong id="ram">—</strong></span>
-          <small id="ram-label">RAM</small>
-          <span class="meter"><span id="ram-bar"></span></span>
-        </button>
-        <button class="bubble-tile metric storage" data-metric="storage">
-          <span class="top"><i class="badge" data-icon="disk"></i><b>Storage</b><strong id="disk">—</strong></span>
-          <small id="disk-label">Root disk</small>
-          <span class="meter"><span id="disk-bar"></span></span>
-        </button>
-        <button class="bubble-tile bubble-tile--soft metric network" data-metric="network">
-          <i class="badge" data-icon="network"></i><b>Network</b>
-          <span title="Download"><i data-icon="down"></i><span id="rx">—</span></span>
-          <span title="Upload"><i data-icon="up"></i><span id="tx">—</span></span>
-        </button>
-      </div>
-    </section>
-    <section class="panel chat control control--static" data-tile="chat">
-      <div class="panel-heading">
-        <i data-icon="terminal"></i><h2>Codex chat</h2>
-        <button class="bubble-button round" id="history" title="Chat history" aria-label="Chat history"><i data-icon="history"></i></button>
-        <button class="bubble-button" id="new"><i data-icon="plus"></i>New chat</button>
-      </div>
-      <div id="empty">
-        <svg class="emblem" viewBox="0 0 88 82" aria-hidden="true">
-          <defs>
-            <linearGradient id="violet" x1="0%" y1="0%" x2="88%" y2="100%">
-              <stop stop-color="#a892ff"/><stop offset=".48" stop-color="#8260f3"/><stop offset="1" stop-color="#5531cb"/>
-            </linearGradient>
-          </defs>
-          <rect x="13" y="12" width="60" height="58" rx="17" fill="#d3c6ff" transform="rotate(-16 43 41)"/>
-          <rect x="16" y="10" width="60" height="58" rx="17" fill="#ae94ff" transform="rotate(11 46 39)"/>
-          <rect x="14" y="9" width="60" height="58" rx="17" fill="url(#violet)" stroke="#fff" stroke-opacity=".45"/>
-          <path d="m29 28 10 10-10 10m15 0h13" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <h3>What can I help with?</h3>
-        <div class="suggestions">
-          <button class="bubble-button" data-prompt="Check the current health of this server. Summarize CPU, memory, GPU, disk and uptime and flag anything unusual."><i data-icon="pulse"></i>Check server health</button>
-          <button class="bubble-button" data-prompt="Which processes are using the most CPU and memory on this server right now? Summarize briefly without exposing command arguments."><i data-icon="layers"></i>Top processes</button>
-        </div>
-      </div>
-      <div id="thread" role="log" aria-live="polite" hidden></div>
-      <div id="error" role="alert" hidden></div>
-      <form class="bubble-tile">
-        <textarea id="prompt" rows="1" maxlength="12000" placeholder="Ask Codex anything…" aria-label="Message Codex"></textarea>
-        <div class="actions"><span title="Codex runs in a read-only sandbox on this server."><i data-icon="shield"></i>Read-only</span>
-          <button class="bubble-button bubble-button--primary round" id="send" aria-label="Send message" title="Send message" disabled><i data-icon="up"></i></button>
-        </div>
-      </form>
-    </section>
-    <section class="panel charted control control--static" data-tile="activity">
-      <div class="panel-heading">
-        <i data-icon="pulse"></i><h2>Activity</h2>
-      </div>
-    </section>
-    <section class="panel charted control control--static" data-tile="network" hidden>
-      <div class="panel-heading">
-        <i data-icon="network"></i><h2>Network</h2>
-      </div>
-    </section>
-    <section class="panel control control--static" data-tile="processes" hidden>
-      <div class="panel-heading">
-        <i data-icon="layers"></i><h2>Top processes</h2>
-      </div>
-      <div class="rankings">
-        <div><h3>CPU</h3><div class="processes" id="top-cpu"><p>Measuring…</p></div></div>
-        <div><h3>Memory</h3><div class="processes" id="top-memory"><p>Measuring…</p></div></div>
-      </div>
-    </section>
-  </div>
+  <div class="grid"></div>
 </main>
 <section class="bubble-tile tuner" id="tuner" aria-label="Glass settings" hidden>
   <header><i data-icon="sliders"></i><h2>Glass</h2><button class="bubble-button" id="glass-reset" title="Return to the saved defaults">Reset</button><button class="bubble-button" id="glass-save" hidden>Save as default</button><button class="bubble-button round" id="glass-close" aria-label="Close glass settings"><i data-icon="close"></i></button></header>

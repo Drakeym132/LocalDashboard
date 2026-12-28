@@ -1,8 +1,7 @@
-'use strict'
 // Show a mountain lake or desert dunes behind the whole page, lit for the hour of the day.
 // The lake is painted. The desert fades through the photos in static/desert.
 // scene.set(hour, place) takes 0 to 24 and 'lake' or 'desert'.
-const scene = (() => {
+export const scene = (() => {
   const canvas = document.getElementById('landscape')
   // Each ridge is [crest color, base color], from the farthest to the nearest.
   const night = {
