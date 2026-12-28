@@ -45,6 +45,10 @@ PROCESSES = [dict(pid=pid, name=name, cpu=cpu, memory=mib*1024**2) for pid, name
     (1204, 'sample-web', .8, 410), (1, 'systemd', .1, 14), (1410, 'sample-cache', 0, 655)]]
 
 
+SAMPLES = {'readme.txt': 'Sample files for the preview.\n', 'reports/numbers.csv': 'day,count\n1,20\n2,35\n',
+           'Files/notes.txt': 'With the file-writes switch on, this folder can be changed.\n'}
+
+
 class Sample:
     """Stands in for services.monitor.Linux."""
     def past(self):
@@ -79,9 +83,15 @@ class Extras:
 
 
 class PreviewApp(App):
-    """The Files card shows this checkout, since there is nothing else here that is sure to be harmless."""
     def __init__(self, state, extra=()):
-        super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra], root=BASE)
+        # The Files card shows a small folder of samples. The switches are off here too.
+        home = state/'home'
+        if not home.exists():
+            for name, text in SAMPLES.items():
+                (home/name).parent.mkdir(parents=True, exist_ok=True)
+                (home/name).write_text(text)
+        super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra],
+                         files=dict(root=home, changes=home/'Files', trash=state/'trash'))
 
     def page(self):
         # The page uses this mark to say that chat is offline and to offer Save as default.

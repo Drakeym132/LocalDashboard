@@ -1,13 +1,19 @@
 // Files: browse one folder on the server and all that is in it. Select a file to preview or download it.
+// While the server's file-writes switch is on, files can also be uploaded, renamed and moved to the trash.
 import {build,fact,icon,node} from '/shell/ui.js'
-import {api} from '/shell/api.js'
+import {api,session} from '/shell/api.js'
 import {live} from '/shell/live.js'
 import {modal} from '/shell/modal.js'
 import {save,settings} from '/shell/settings.js'
 
-const controls='<button class="bubble-button round" data-ref="refresh" title="Refresh" aria-label="Refresh"><i data-icon="refresh"></i></button>'
+const controls=`
+  <button class="bubble-button" data-ref="upload" hidden><i data-icon="upload"></i>Upload</button>
+  <input type="file" data-ref="picker" multiple hidden>
+  <button class="bubble-button round" data-ref="refresh" title="Refresh" aria-label="Refresh"><i data-icon="refresh"></i></button>`
 const markup=`
   <nav class="crumbs" data-ref="crumbs" aria-label="Folder"></nav>
+  <p class="readonly" data-ref="readonly" hidden>Read only here. <button data-ref="allowed"></button></p>
+  <div class="uploads" data-ref="uploads" role="status"></div>
   <div class="listing" data-ref="listing"></div>`
 
 function bytes(n){
@@ -18,7 +24,68 @@ function bytes(n){
 function day(time,extra){
   return new Date(time*1000).toLocaleString('en-US',{timeZone:live.stats?.zone,year:'numeric',month:'short',day:'numeric',...extra})
 }
-async function preview(path,name){
+// Controls to rename something or move it to the trash. changed runs once that is done.
+function manage(view,path,name,changed){
+  const box=node('div','','manage'), field=node('input',''), rename=node('button','Rename','bubble-button')
+  const trash=node('button','Move to trash','bubble-button'), problem=node('p','','problem')
+  field.value=name
+  field.maxLength=255
+  field.setAttribute('aria-label','New name')
+  problem.setAttribute('role','alert')
+  problem.hidden=true
+  const ready=()=>{rename.disabled=!field.value.trim()||field.value===name}
+  const change=async(route,data)=>{
+    rename.disabled=trash.disabled=true
+    try{
+      await api('files/'+route,data)
+      if(view.alive())view.close()
+      changed()
+    }catch(err){
+      problem.textContent=err.message
+      problem.hidden=false
+      trash.disabled=false
+      ready()
+    }
+  }
+  field.oninput=ready
+  field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!rename.disabled)rename.click()}
+  rename.onclick=()=>change('rename',{path,name:field.value})
+  // Ask once more, in place.
+  trash.onclick=()=>{
+    if(trash.dataset.sure)return change('trash',{path})
+    trash.dataset.sure=true
+    trash.textContent='Select again to confirm'
+  }
+  trash.onblur=()=>{delete trash.dataset.sure;trash.textContent='Move to trash'}
+  ready()
+  box.append(field,rename,trash)
+  view.root.append(box,problem)
+}
+// Send one file. Returns a promise, and a function that stops it. XMLHttpRequest reports progress, which fetch does not.
+function send(file,path,progress){
+  const request=new XMLHttpRequest()
+  let stopped=false
+  const done=(async()=>{
+    const {url}=await api('files/upload',{path,name:file.name,size:file.size})
+    if(stopped)return
+    await new Promise((resolve,reject)=>{
+      request.open('POST',url)
+      for(const [name,value] of Object.entries({...session(),'X-Dashboard':'1','Content-Type':'application/octet-stream'}))request.setRequestHeader(name,value)
+      request.upload.onprogress=e=>{if(e.lengthComputable&&e.total)progress(e.loaded/e.total)}
+      request.onabort=resolve
+      request.onerror=()=>reject(Error('The upload broke off.'))
+      request.onload=()=>{
+        if(request.status===200)return resolve()
+        let text
+        try{text=JSON.parse(request.responseText).error}catch{}
+        reject(Error(text||'The upload failed.'))
+      }
+      request.send(file)
+    })
+  })()
+  return {done,stop(){stopped=true;request.abort()}}
+}
+async function preview(path,name,writes,changed){
   const view=modal(name), root=view.root
   const box=node('div','','preview')
   box.append(node('p','Opening…'))
@@ -54,10 +121,11 @@ async function preview(path,name){
   link.href=file.url
   link.download=file.name
   root.append(details,link)
+  if(writes)manage(view,path,name,changed)
 }
 export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6,3],mount(root,ctx){
   const bar=build(ctx.heading,controls), ref=build(root,markup)
-  let folder=settings.folder||'', version=0, stale=false
+  let folder=settings.folder||'', version=0, stale=false, writes=false
   const join=name=>folder?folder+'/'+name:name
   function crumbs(name){
     const parts=folder?folder.split('/'):[]
@@ -70,7 +138,21 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
     ref('crumbs').replaceChildren(...steps)
     ref('crumbs').scrollLeft=ref('crumbs').scrollWidth
   }
+  // The buttons for one item: the item itself and, if it can be changed, what else to do with it.
   function row(entry){
+    const pair=node('div',''), path=join(entry.name)
+    pair.append(line(entry,path))
+    if(writes&&entry.kind!=='other'){
+      const more=node('button','','more')
+      icon(more,'more')
+      more.title='Rename or move to trash'
+      more.setAttribute('aria-label','Rename or move to trash: '+entry.name)
+      more.onclick=()=>manage(modal(entry.name),path,entry.name,()=>show(folder))
+      pair.append(more)
+    }
+    return pair
+  }
+  function line(entry,path){
     const line=node('button',''), mark=node('i','')
     icon(mark,entry.kind==='folder'?'folder':'file')
     line.className=entry.kind
@@ -80,7 +162,7 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
       line.disabled=true
       line.title+=' can\'t be opened from here'
     }
-    line.onclick=()=>entry.kind==='folder'?show(join(entry.name)):preview(join(entry.name),entry.name)
+    line.onclick=()=>entry.kind==='folder'?show(path):preview(path,entry.name,writes,()=>show(folder))
     return line
   }
   async function show(path){
@@ -99,6 +181,12 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
     const moved=data.path!==folder
     stale=false
     folder=data.path
+    writes=data.writes
+    bar('upload').hidden=!writes
+    // With the switch on, say where changes can be made.
+    ref('readonly').hidden=writes||data.changes===null
+    ref('allowed').textContent='Make changes in '+(data.changes||data.root)
+    ref('allowed').onclick=()=>show(data.changes)
     if((settings.folder||'')!==folder)save({folder})
     crumbs(data.root)
     const list=ref('listing'), at=list.scrollTop
@@ -107,9 +195,71 @@ export default {id:'files',title:'Files',icon:'folder',className:'files',size:[6
     if(data.total>data.entries.length)list.append(node('p','Showing '+data.entries.length+' of '+data.total+' items.'))
     list.scrollTop=moved?0:at
   }
+  // Uploads go one at a time, to the folder that was open when they were chosen.
+  const queue=[]
+  let sending=null, alive=true
+  function add(files){
+    for(const file of files){
+      const item=node('div',''), state=node('small','Waiting'), stop=node('button','','more')
+      icon(stop,'close')
+      stop.setAttribute('aria-label','Stop uploading '+file.name)
+      item.append(node('span',file.name),state,stop)
+      const job={file,folder,item,state}
+      stop.onclick=()=>{
+        if(sending?.job===job)sending.stop()
+        else if(queue.includes(job))queue.splice(queue.indexOf(job),1)
+        item.remove()
+      }
+      ref('uploads').append(item)
+      queue.push(job)
+    }
+    if(!sending)next()
+  }
+  async function next(){
+    const job=queue.shift()
+    if(!job||!alive)return
+    const report=part=>{job.state.textContent=Math.floor(part*100)+'%';job.item.style.setProperty('--done',part)}
+    report(0)
+    sending={job,...send(job.file,job.folder,report)}
+    try{
+      await sending.done
+      job.item.remove()
+    }catch(err){
+      // Leave what went wrong on the card until it is dismissed.
+      job.state.textContent=err.message
+      job.item.className='failed'
+      job.item.lastChild.setAttribute('aria-label','Dismiss')
+    }
+    sending=null
+    if(!alive)return
+    if(folder===job.folder)show(folder)
+    next()
+  }
+  bar('upload').onclick=()=>bar('picker').click()
+  bar('picker').onchange=()=>{add([...bar('picker').files]);bar('picker').value=''}
+  // Files can be dropped on the card. Dropped beside it, they would open in place of the dashboard, so ignore them there.
+  const dropping=e=>{
+    if(!writes||!e.dataTransfer?.types.includes('Files'))return
+    e.preventDefault()
+    const over=root.contains(e.target)
+    e.dataTransfer.dropEffect=over?'copy':'none'
+    root.classList.toggle('dropping',over&&e.type==='dragover')
+    if(e.type!=='drop'||!over)return
+    // A folder arrives looking like a file, but can't be read.
+    add([...e.dataTransfer.items].filter(item=>item.kind==='file'&&!item.webkitGetAsEntry?.()?.isDirectory).map(item=>item.getAsFile()))
+  }
+  for(const type of ['dragover','drop'])document.addEventListener(type,dropping)
+  const left=e=>{if(!e.relatedTarget)root.classList.remove('dropping')}
+  document.addEventListener('dragleave',left)
   bar('refresh').onclick=()=>show(folder)
   // Try again once the server is back.
   ctx.on('status',fresh=>{if(fresh&&stale)show(folder)})
   show(folder)
-  return ()=>{version++}
+  return ()=>{
+    version++
+    alive=false
+    sending?.stop()
+    for(const type of ['dragover','drop'])document.removeEventListener(type,dropping)
+    document.removeEventListener('dragleave',left)
+  }
 }}

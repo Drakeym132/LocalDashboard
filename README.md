@@ -122,13 +122,23 @@ On the server, the launcher runs `~/dashboard/launch.py`, which prints a token t
 
 ### Files
 
-The Files card shows your home folder on the server and all that is in it. Select a file to see its text or image, or to download it. It can't change anything. Hidden files and folders, whose names start with a dot, are left out because they often hold keys and passwords. Neither they nor anything outside the folder can be reached through a link.
+The Files card shows your home folder on the server and all that is in it. Select a file to see its text or image, or to download it. Hidden files and folders, whose names start with a dot, are left out because they often hold keys and passwords. Neither they nor anything outside the folder can be reached through a link.
 
-To show another folder, change `root` in `~/.local/state/signallab-dashboard/config/files.json` on the server. Set `hidden` to `true` to include hidden files. Changes take effect at once. In the preview, the card shows this checkout.
+To show another folder, change `root` in `~/.local/state/signallab-dashboard/config/files.json` on the server. Set `hidden` to `true` to include hidden files. Changes take effect at once. In the preview, the card shows a few sample files.
+
+With the `file-writes` switch on, you can also change what is in `~/Files`, which is made for you. The rest of your home folder stays read only. There you can upload files, with the Upload button or by dropping them on the card, and rename things or move them to the trash with the ••• button beside each. Nothing is overwritten: an upload or a new name is refused if the name is taken.
+
+To allow changes in another folder, set `changes` in `files.json`, or set it to `null` for none. Choose one without programs, scripts or websites in it. Whoever can replace a program can run code as you, which is what the `terminal` switch is there to prevent. The dashboard's own folders and hidden files can't be changed, whatever you choose.
+
+The trash is `~/.local/share/Trash` on the server, and it is never emptied for you. To put something back, move it from `files`. The note of the same name in `info` says where it was. For example
+
+```bash
+mv ~/.local/share/Trash/files/report.txt ~/report.txt && rm ~/.local/share/Trash/info/report.txt.trashinfo
+```
 
 ### Switches
 
-Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal` and `process-control`. Nothing uses them yet. Set one to `true` and refresh the page. The dashboard itself can't change them.
+Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal` and `process-control`. Only `file-writes` is used so far. Set one to `true` and refresh the page. The dashboard itself can't change them.
 
 ## Privacy
 

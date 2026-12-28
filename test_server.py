@@ -10,7 +10,9 @@ import threading
 import time
 import tracemalloc
 import unittest
+import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import launch
 import preview
@@ -305,7 +307,7 @@ class DashboardTest(unittest.TestCase):
             config.write_text(json.dumps({'root':str(root), 'hidden':hidden}))
             self.assertEqual(self.ask(link, '/api/files/open', {'path':'.env'})[0], status)
             self.assertEqual(self.ask(link, '/api/files/open', {'path':'../outside.txt'})[0], 400)
-        self.assertEqual(json.loads((Files(self.folder/'new', None).file).read_text()), {'root':'~', 'hidden':False})
+        self.assertEqual(json.loads((Files(self.folder/'new', None, Switches(self.folder/'new')).file).read_text()), {'root':'~', 'hidden':False, 'changes':'~/Files'})
 
     def test_file_previews(self):
         app, root = self.tree()
@@ -376,6 +378,247 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.fetch(self.connect(), page, Sec_Fetch_Site='cross-site')[0].status, 403)
         app.auth.sign_in(app.auth.launch()[1])
         self.assertEqual(self.fetch(self.connect(), page)[0].status, 404)
+
+    def change(self, route, data, link=None):
+        status, body = self.ask(link or self.connect(), '/api/files/'+route, data)
+        return status, json.loads(body)
+
+    def writable(self):
+        app, root = self.tree()
+        (self.folder/'state/config/switches.json').write_text('{"file-writes":true}')
+        self.configure(root, root)
+        return app, root
+
+    def configure(self, root, changes, hidden=False):
+        (self.folder/'state/config/files.json').write_text(json.dumps(
+            {'root':str(root), 'hidden':hidden, 'changes':changes and str(changes)}))
+
+    def upload(self, path, name, body, size=None):
+        """Upload as the page does. Returns the status of the step that failed, or of the last."""
+        status, data = self.change('upload', {'path':path, 'name':name, 'size':len(body) if size is None else size})
+        if status != 200:
+            return status
+        return self.ask(self.connect(), data['url'], body, **{'Content-Type':'application/octet-stream'})[0]
+
+    def snapshot(self):
+        """Everything in the test's folder but the server's own state, with contents and link targets."""
+        found = {}
+        for path in sorted(self.folder.rglob('*')):
+            if 'state' in path.relative_to(self.folder).parts[:1]:
+                continue
+            found[str(path)] = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        return found
+
+    def test_writes_switched_off(self):
+        app, root = self.tree()
+        before = self.snapshot()
+        listing = self.change('list', {'path':''})[1]
+        self.assertEqual((listing['writes'], listing['changes']), (False, None))
+        self.configure(root, root)
+        self.assertEqual(self.change('list', {'path':''})[1]['writes'], False)
+        for route, data in (('rename', {'path':'note.txt', 'name':'x'}), ('trash', {'path':'note.txt'}), ('upload', {'path':'', 'name':'x', 'size':1})):
+            self.assertEqual(self.change(route, data)[0], 403, route)
+        # Turned off again between the two steps of an upload.
+        switches = self.folder/'state/config/switches.json'
+        switches.write_text('{"file-writes":true}')
+        url = self.change('upload', {'path':'', 'name':'x', 'size':1})[1]['url']
+        switches.write_text('{"file-writes":false}')
+        self.assertEqual(self.ask(self.connect(), url, b'x', **{'Content-Type':'application/octet-stream'})[0], 403)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.folder/'state/trash').exists())
+
+    def test_writes_refused(self):
+        """What must not change anything, even with the switch on."""
+        app, root = self.writable()
+        (root/'taken').write_text('mine')
+        before = self.snapshot()
+        names = ['', '.', '..', '.hidden', 'a/b', '../x', '/x', 'a\0b', 'a\nb', 'x'*256, '\ud800', None, 7, 'taken', 'sub', 'gone', 'out']
+        for name in names:
+            self.assertEqual(self.change('rename', {'path':'note.txt', 'name':name})[0], 400, name)
+            self.assertEqual(self.upload('', name, b'x'), 400, name)
+        paths = ['', '/', '.', '..', 'sub/..', '../outside.txt', 'up/outside.txt', 'sly/key', '.ssh', '.env', '.ssh/key', 'missing', 'missing/x', 'a\0', None, 7, []]
+        for path in paths:
+            self.assertEqual(self.change('trash', {'path':path})[0], 400, path)
+            self.assertEqual(self.change('rename', {'path':path, 'name':'new'})[0], 400, path)
+        for folder in ('..', 'up', 'sly', '.ssh', 'note.txt', 'missing', None):
+            self.assertEqual(self.upload(folder, 'new', b'x'), 400, folder)
+        for size in (-1, 1.5, True, None, '1', 10**18):
+            self.assertEqual(self.change('upload', {'path':'', 'name':'new', 'size':size})[0], 400, size)
+        octets = {'Content-Type':'application/octet-stream'}
+        url = self.change('upload', {'path':'', 'name':'new', 'size':3})[1]['url']
+        self.assertEqual(self.ask(self.connect(), url, b'abc', Origin='http://example.com', **octets)[0], 403)
+        self.assertEqual(self.ask(self.connect(), url, b'abc', Authorization='', **octets)[0], 403)
+        self.assertEqual(self.ask(self.connect(), url, b'abc')[0], 403)
+        self.assertEqual(self.ask(self.connect(), url, b'abcd', **octets)[0], 400)  # Not the size announced, which uses it up.
+        self.assertEqual(self.ask(self.connect(), url, b'abc', **octets)[0], 400)
+        self.assertEqual(self.ask(self.connect(), '/api/files/upload/x', b'abc', **octets)[0], 400)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_writes_kept_to_folder(self):
+        """Changes stay in the one folder for them, however the rest is reached, and never touch what is hidden."""
+        app, root = self.writable()
+        (root/'Files/inner').mkdir(parents=True)
+        (root/'Files/inner/a').write_text('a')
+        (root/'Files/.keep').write_text('hidden')
+        (root/'Files/away').symlink_to(root/'sub')
+        def attempts():
+            for folder in ('', 'sub', 'good', 'Files/away', 'Files/away/deep'):
+                yield 'upload', {'path':folder, 'name':'new', 'size':1}
+            for path in ('Files', 'note.txt', 'sub', 'good', 'Files/away/deep', 'Files/away/deep/a.txt'):
+                yield 'rename', {'path':path, 'name':'new'}
+                yield 'trash', {'path':path}
+        before = self.snapshot()
+        for changes in (root/'Files', None, self.folder, self.folder/'home-other', root/'note.txt', root/'missing', 7):
+            self.configure(root, changes)
+            for route, data in attempts():
+                self.assertEqual(self.change(route, data)[0], 400, (changes, route, data))
+        # Hidden files may be shown, but still not changed.
+        for changes in (root/'Files', root, root/'.ssh'):
+            self.configure(root, changes, True)
+            for path in ('.ssh', '.ssh/key', '.env', 'Files/.keep'):
+                self.assertEqual(self.change('trash', {'path':path})[0], 400, path)
+                self.assertEqual(self.change('rename', {'path':path, 'name':'new'})[0], 400, path)
+            self.assertEqual(self.change('upload', {'path':'.ssh', 'name':'authorized_keys', 'size':1})[0], 400)
+            self.assertEqual(self.change('upload', {'path':'Files', 'name':'.profile', 'size':1})[0], 400)
+        self.assertEqual(self.snapshot(), before)
+        self.configure(root, root/'Files')
+        listing = self.change('list', {'path':''})[1]
+        self.assertEqual((listing['writes'], listing['changes']), (False, 'Files'))
+        self.assertTrue(self.change('list', {'path':'Files/inner'})[1]['writes'])
+        self.assertFalse(self.change('list', {'path':'Files/away'})[1]['writes'])
+        self.assertEqual(self.change('rename', {'path':'Files/inner/a', 'name':'b'})[0], 200)
+        self.assertEqual(self.change('trash', {'path':'Files/away'})[0], 200)
+        self.assertTrue((root/'sub/deep/a.txt').exists())
+        self.assertEqual(self.upload('Files/inner', 'c', b'c'), 200)
+        # The folder is moved out of reach between the two steps of an upload.
+        url = self.change('upload', {'path':'Files/inner', 'name':'d', 'size':1})[1]['url']
+        self.configure(root, root/'sub')
+        self.assertEqual(self.ask(self.connect(), url, b'd', **{'Content-Type':'application/octet-stream'})[0], 400)
+        self.assertFalse((root/'Files/inner/d').exists())
+
+    def test_own_folders_protected(self):
+        """Even with all of the home folder open to changes, nobody can change what the dashboard runs, or go around it."""
+        home = self.folder.resolve()/'user'
+        for name in ('apps/dashboard/services', 'apps/dashboard/static', 'deploy.git/hooks', 'spare', 'apps/state/config', 'trash'):
+            (home/name).mkdir(parents=True)
+        (home/'apps/dashboard/launch.py').write_text('real')
+        (home/'deploy.git/config').write_text('real')
+        (home/'dashboard').symlink_to(home/'apps/dashboard')
+        state = home/'apps/state/config'
+        switches = Switches(state)
+        switches.file.write_text('{"file-writes":true}')
+        files = Files(state, None, switches, home, home, home/'trash', [home/'dashboard', home/'deploy.git'])
+        self.assertTrue(files.list({'path':''})['writes'])
+        for folder in ('dashboard', 'apps/dashboard', 'apps/dashboard/services', 'apps/dashboard/static', 'deploy.git', 'deploy.git/hooks',
+                       'apps/state/config', 'trash'):
+            self.assertFalse(files.list({'path':folder})['writes'], folder)
+            with self.assertRaises(ValueError, msg=folder):
+                files.expect({'path':folder, 'name':'subprocess.py', 'size':1})
+        for path in ('dashboard', 'apps', 'apps/dashboard', 'apps/dashboard/launch.py', 'dashboard/launch.py', 'apps/dashboard/services',
+                     'deploy.git', 'deploy.git/config', 'trash', 'trash/files', 'apps/state/config', 'apps/state/config/switches.json', 'apps/state'):
+            with self.assertRaises(ValueError, msg=path):
+                files.rename({'path':path, 'name':'moved'})
+            with self.assertRaises(ValueError, msg=path):
+                files.discard({'path':path})
+        # Nor may something take the place of one that is not there.
+        (home/'dashboard').unlink()
+        with self.assertRaises(ValueError):
+            files.rename({'path':'spare', 'name':'dashboard'})
+        files.rename({'path':'spare', 'name':'other'})
+        self.assertEqual((home/'apps/dashboard/launch.py').read_text(), 'real')
+
+    def test_own_folders(self):
+        """What the server protects is where it really runs from and is updated from."""
+        base = self.folder/'code'
+        (base/'.git').mkdir(parents=True)
+        (base/'.git/config').write_text('[remote "origin"]\n\turl = /srv/some repo.git\n[remote "b"]\n\turl = git@host:x.git\n')
+        with patch.object(server, 'BASE', base):
+            self.assertEqual(server.own_folders('state'), [base, Path.home()/'dashboard', 'state', '/srv/some repo.git'])
+        app = server.App(self.folder/'live', self.folder/'launch', preview.Sample(), preview.OfflineChat)
+        self.assertLessEqual({server.BASE, Path.home()/'dashboard', self.folder/'live'}, app.files.protect)
+        # The folder for changes is only made once the switch is on.
+        with patch.dict(os.environ, HOME=str(self.folder/'user')):
+            (self.folder/'user').mkdir()
+            app.files.list({'path':''})
+            self.assertFalse((self.folder/'user/Files').exists())
+            app.switches.file.write_text('{"file-writes":true}')
+            self.assertEqual(app.files.list({'path':''})['changes'], 'Files')
+            self.assertTrue((self.folder/'user/Files').is_dir())
+
+    def test_rename(self):
+        app, root = self.writable()
+        self.assertEqual(self.change('rename', {'path':'sub/deep/a.txt', 'name':'é "b".txt'})[0], 200)
+        self.assertEqual((root/'sub/deep/é "b".txt').read_text(), 'deep')
+        self.assertEqual(self.change('rename', {'path':'sub', 'name':'top'})[0], 200)
+        self.assertTrue((root/'top/deep').is_dir())
+        # A link is renamed itself, and what it leads to is left alone.
+        self.assertEqual(self.change('rename', {'path':'out', 'name':'out2'})[0], 200)
+        self.assertEqual(os.readlink(root/'out2'), str(self.folder/'outside.txt'))
+        self.assertTrue((self.folder/'outside.txt').exists())
+
+    def test_trash(self):
+        app, root = self.writable()
+        trash = self.folder/'state/trash'
+        for text in ('one', 'two'):
+            (root/'same é.txt').write_text(text)
+            self.assertEqual(self.change('trash', {'path':'same é.txt'})[0], 200)
+        self.assertEqual((trash/'files/same é.txt').read_text(), 'one')
+        self.assertEqual((trash/'files/2.same é.txt').read_text(), 'two')
+        note = (trash/'info/2.same é.txt.trashinfo').read_text().splitlines()
+        self.assertEqual(note[:2], ['[Trash Info]', 'Path='+urllib.parse.quote(str((root/'same é.txt').resolve().parent/'same é.txt'))])
+        self.assertRegex(note[2], r'^DeletionDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$')
+        self.assertEqual(self.change('trash', {'path':'sub'})[0], 200)
+        self.assertEqual((trash/'files/sub/deep/a.txt').read_text(), 'deep')
+        self.assertEqual(self.change('trash', {'path':'out'})[0], 200)
+        self.assertTrue((trash/'files/out').is_symlink())
+        self.assertTrue((self.folder/'outside.txt').exists())
+        # Something without a note is not replaced.
+        (trash/'files/note.txt').write_text('older')
+        self.assertEqual(self.change('trash', {'path':'note.txt'})[0], 200)
+        self.assertEqual((trash/'files/note.txt').read_text(), 'older')
+        self.assertTrue((trash/'files/2.note.txt').exists())
+        # If it can't be moved, as when the trash is on another disk, it stays and no note is left.
+        (root/'stay').write_text('here')
+        with patch('services.files.os.rename', side_effect=OSError(18, 'cross-device')):
+            self.assertEqual(self.change('trash', {'path':'stay'})[0], 400)
+        self.assertEqual((root/'stay').read_text(), 'here')
+        self.assertFalse((trash/'info/stay.trashinfo').exists())
+
+    def test_upload(self):
+        app, root = self.writable()
+        body = os.urandom(200_000)
+        self.assertEqual(self.upload('sub', 'new é.bin', body), 200)
+        self.assertEqual((root/'sub/new é.bin').read_bytes(), body)
+        self.assertEqual((root/'sub/new é.bin').stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.upload('', 'empty', b''), 200)
+        self.assertEqual((root/'empty').read_bytes(), b'')
+        def start(name, size):
+            return self.change('upload', {'path':'sub', 'name':name, 'size':size})[1]['url']
+        def parts():
+            return [path.name for path in (root/'sub').iterdir() if path.name.startswith('.upload')]
+        # The name is taken while the file is on its way.
+        url = start('late', 3)
+        (root/'sub/late').write_text('mine')
+        self.assertEqual(self.ask(self.connect(), url, b'abc', **{'Content-Type':'application/octet-stream'})[0], 400)
+        self.assertEqual((root/'sub/late').read_text(), 'mine')
+        # An upload that breaks off leaves nothing. While it runs, only a hidden part is there.
+        url = start('broken', 1_000_000)
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as raw:
+            raw.sendall(f'POST {url} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: http://127.0.0.1:{self.port}\r\nX-Dashboard: 1\r\n'
+                        f'Authorization: {self.session}\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000000\r\n\r\n'.encode()+b'x'*200_000)
+            deadline = time.monotonic()+3
+            while not parts() and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(len(parts()), 1)
+            self.assertFalse((root/'sub/broken').exists())
+        deadline = time.monotonic()+3
+        while parts() and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual(parts(), [])
+        self.assertFalse((root/'sub/broken').exists())
+        # A disk that fills up.
+        with patch('services.files.shutil.disk_usage', return_value=SimpleNamespace(free=1024**3)):
+            self.assertEqual(self.upload('', 'full', b'x'), 400)
 
     def test_large_download(self):
         """A file of many gigabytes is sent without being held in memory, and stops when the launch ends."""

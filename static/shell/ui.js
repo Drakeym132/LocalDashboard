@@ -21,6 +21,8 @@ const paths = {
   file:'M6 3h8l5 5v11q0 2-2 2H7q-2 0-2-2V4q0-1 1-1M14 3v5h5',
   refresh:'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5',
   download:'M12 4v11m-5-5 5 5 5-5M4 20h16',
+  upload:'M12 16V5M7 10l5-5 5 5M4 20h16',
+  more:'M5 12h.1M12 12h.1M19 12h.1',
   plus:'M12 4v16M4 12h16', up:'M12 20V4m-7 7 7-7 7 7', down:'M12 4v16m-7-7 7 7 7-7',
   chevron:'M6 9l6 6 6-6',
   close:'M5 5l14 14M5 19 19 5', stop:'M6 6h12v12H6z'

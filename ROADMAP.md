@@ -37,7 +37,7 @@ Before building a large change to how the interface looks or behaves, describe i
 
 - **Sign-in.** `mac/SignalLab.command` picks a random port and runs `launch.py` on the server, which starts a launch (`services/auth.py`) and prints a token that works once. `/signin.html#token` trades it at `/api/session` for a session. The page keeps that in `localStorage` and sends it as an `Authorization` header.
 - **Closed by default.** Every path under `/api/` needs the session, and `App` refuses a route anywhere else. Files in `static/` are open, because browsers can't send a header for a script, so nothing private may go there. `test_sign_in_required` tries every service's routes, unless the path has a group.
-- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal` and `process-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. No route or app uses one yet.
+- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal` and `process-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. So far only the Files service uses one.
 - **Deploying it.** Deploy the server and use the new launcher together. The old launcher can't sign in.
 
 A first version used a cookie, a fixed port and a 30-day session. A review took it over in three ways, so keep these as they are:
@@ -53,6 +53,15 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **Links for downloads.** A browser can't send the session for an image or a download, so opening a file makes a random `/download/` address for it. It works for that file until the launch ends, and the path is checked again each time.
 - **Streaming.** `Handler.download` sends 64 KB at a time and answers `Range`, so a download can be picked up again.
 - **Never a page.** A download is always an attachment with a type that can't run and a `sandbox` policy. An HTML file from the server that opened as a page here could read the session. Keep it so, and keep SVG out of `IMAGES`.
+
+### Phase 5, second part: file changes (done, on `main`)
+
+- **Switched.** Upload, rename and move to trash go through `switches.guard('file-writes', ...)`, and an upload checks the switch again when its contents arrive. The card offers them only while the switch is on.
+- **Kept to one folder.** Changes are allowed only in `changes` from `files.json`, `~/Files` by default. A review of a first version, which allowed them in all of the home folder, replaced `launch.py` and so ran code at the next launch with only `file-writes` on. `Files.check` also refuses `own_folders` in `server.py` (the code, state, trash and deploy repository, and any folder above them) and every hidden file. Any new kind of change must go through it.
+- **Nothing is lost.** `Files.place` refuses a name that is taken, an upload is linked into place so that it can't replace a file that appeared meanwhile, and removal is a move to the FreeDesktop trash. What is on another disk than the trash is refused.
+- **Links stand for themselves.** `Files.entry` resolves only the folder. `find` resolves the whole path, which would rename or trash a link's target.
+- **Two steps to upload.** `/api/files/upload` checks the name, room and switch while the page can still be told, and returns an address for the contents, which `Handler.upload` writes 64 KB at a time.
+- **Left out.** New folders, moving between folders, uploading folders, and restoring from the trash. If the server is killed during an upload, a hidden `.upload-*.part` file stays in the folder.
 
 ### How an app is written
 
@@ -75,12 +84,6 @@ The order matters. Anything that can change the server must go through a switch 
 - **One card per app.** `tiles.js` keys its `open` map and the layout by app ID, so each app can be on the page once. Files and Terminal will want several cards each. Give each card its own ID, and keep the app ID as a field.
 - **Keyboard.** Cards can only be resized and moved with a pointer. Add keys, or size choices in the title menu.
 - **Size presets.** One-click sizes such as half and full were offered and not yet asked for.
-
-### Phase 5: Files card, writes
-
-Browsing, previews and downloads are built (see above). What is left is upload, rename and move to trash, each wrapped in `switches.guard('file-writes', ...)`. Prefer trash to permanent deletion. `do_POST` takes at most 64 KB, so uploads need a streamed route of their own. Check a new file's folder with `Files.find`, and create it with `O_EXCL | O_NOFOLLOW`.
-
-Done when: each write refuses while its switch is off, and no request can write outside the root.
 
 ### Phase 6: Terminal card
 

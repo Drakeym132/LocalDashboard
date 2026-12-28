@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import socket
 import socketserver
 import threading
 import urllib.parse
@@ -68,16 +69,25 @@ def span(header, size):
     return (first, last) if first <= last else False
 
 
+def own_folders(state):
+    """What the dashboard runs from: its code, where the launcher looks for that, its state, and the repository it is updated from."""
+    try:
+        remotes = re.findall(r'^\s*url\s*=\s*(/.+?)\s*$', (BASE/'.git/config').read_text(), re.M)
+    except OSError:
+        remotes = []
+    return [BASE, Path.home()/'dashboard', state, *remotes]
+
+
 class App:
     """The services and their routes. preview.py passes its own source of readings, chat and extra services.
 
     Every route needs the session from signing in. One that could change the server also goes through switches.guard.
     """
-    def __init__(self, state, launch, source, chat=Chat, extra=(), root='~'):
+    def __init__(self, state, launch, source, chat=Chat, extra=(), files=None):
         state.mkdir(parents=True, exist_ok=True)
         self.auth = Auth(launch)
         self.switches = Switches(state/'config')
-        self.files = Files(state/'config', self.auth, root)
+        self.files = Files(state/'config', self.auth, self.switches, **(files or dict(protect=own_folders(state))))
         self.events = events = Events()
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
@@ -185,6 +195,32 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(piece)
                 left -= len(piece)
 
+    def upload(self, key):
+        """Write a request's body to the file it was announced for, a piece at a time."""
+        length = self.headers.get('Content-Length', '')
+        left = int(length) if re.fullmatch('[0-9]{1,15}', length) else -1
+        try:
+            with self.server.app.files.receive(key, left) as file:
+                count = 0
+                while left:
+                    piece = self.rfile.read(min(PIECE, left))
+                    count += 1
+                    if not piece or count % 64 == 0 and not self.signed_in():
+                        raise ConnectionError
+                    file.write(piece)
+                    left -= len(piece)
+        except SwitchedOff as exc:
+            return self.refuse(403, {'error': str(exc)})
+        except ValueError as exc:
+            return self.refuse(400, {'error': str(exc)})
+        except (ConnectionError, TimeoutError, socket.timeout):
+            self.close_connection = True  # The page went away, or the launch ended.
+            return
+        except OSError:
+            logging.exception('An upload failed')
+            return self.refuse(500, {'error': 'The server could not save this file.'})
+        self.reply({})
+
     def valid(self):
         host = self.headers.get('Host')
         if not HOST.fullmatch(host or '') or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
@@ -232,13 +268,17 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({}, 404)
 
     def do_POST(self):
+        uploading = self.path.startswith('/api/files/upload/')
         if (not self.valid() or self.headers.get('Origin') != 'http://'+self.headers.get('Host','')
-                or self.headers.get('Content-Type') != 'application/json' or self.headers.get('X-Dashboard') != '1'
+                or self.headers.get('Content-Type') != ('application/octet-stream' if uploading else 'application/json')
+                or self.headers.get('X-Dashboard') != '1'
                 or 'Transfer-Encoding' in self.headers):
             return self.refuse(403)
         signing_in = self.path == '/api/session'
         if not signing_in and not self.signed_in():
             return self.refuse(403, {'error': 'Sign in first.'})
+        if uploading:
+            return self.upload(self.path[18:])
         length = self.headers.get('Content-Length', '')
         if not re.fullmatch('[0-9]{1,5}', length) or not 0 < int(length) <= 65536:
             return self.refuse(413, {'error': 'Invalid request size.'})
