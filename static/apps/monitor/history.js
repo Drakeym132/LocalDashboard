@@ -2,13 +2,13 @@
 import {node,pills} from '/shell/ui.js'
 import {api} from '/shell/api.js'
 import {live} from '/shell/live.js'
-import {settings} from '/shell/settings.js'
+import {save,settings} from '/shell/settings.js'
 import {rate} from '/apps/monitor/metrics.js'
 
-// A history chart that stays current, with buttons for its time range. The choice is saved under key.
+// A history chart that stays current, with buttons for its time range. The choice is saved as the setting key.
 // Call update after each reading. Nothing is drawn once alive() turns false.
 export function liveHistory(metric,key,alive=()=>true){
-  let rows=[], loading=false, minutes=localStorage[key]||'15'
+  let rows=[], loading=false, minutes=settings[key]||'15'
   const plot=history(metric)
   const draw=()=>{if(rows.length)plot.draw(rows,+minutes)}
   const load=async()=>{
@@ -30,7 +30,7 @@ export function liveHistory(metric,key,alive=()=>true){
     if(rows.length>1200)rows.shift()
     draw()
   }
-  const range=pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,value=>{minutes=localStorage[key]=value;draw()})
+  const range=pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,value=>{minutes=value;save({[key]:value});draw()})
   return {range,el:plot.el,draw,load,update}
 }
 function history(metric){

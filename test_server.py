@@ -2,6 +2,7 @@ import http.client
 import io
 import json
 import logging
+import os
 import re
 import socket
 import tempfile
@@ -9,14 +10,16 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
+import launch
 import preview
 import server
+from services.auth import Auth
 from services.chat import Chat
 from services.events import Events
 from services.monitor import Linux, Monitor, top_processes
 from services.settings import Settings
+from services.switches import Switches
 
 
 class FakeCodex:
@@ -68,14 +71,15 @@ class DashboardTest(unittest.TestCase):
         self.assertNotIn('--no-subagents', args)
         self.assertEqual(len(self.chat.view(key)['messages']),4)
 
-    def serve(self):
-        """A preview server on a free port, with its workers off. Returns its app."""
-        app = server.App(self.folder/'state', preview.Sample(), preview.OfflineChat, [preview.Extras()])
+    def serve(self, *extra):
+        """A preview server on a free port, with its workers off, and a session on it. Returns its app."""
+        app = preview.PreviewApp(self.folder/'state', extra)
         site = preview.Server(0, app)
         threading.Thread(target=site.serve_forever, daemon=True).start()
         self.addCleanup(site.server_close)
         self.addCleanup(site.shutdown)
         self.port = site.server_port
+        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])
         return app
 
     def connect(self):
@@ -85,6 +89,7 @@ class DashboardTest(unittest.TestCase):
 
     def ask(self, link, path, data=None, **headers):
         """GET a path, or POST data to it as the page does. Returns the status and the body."""
+        headers = {'Authorization': self.session, **headers}
         if data is None:
             link.request('GET', path, headers=headers)
         else:
@@ -95,7 +100,7 @@ class DashboardTest(unittest.TestCase):
 
     def listen(self, topics):
         link = self.connect()
-        link.request('GET', '/api/events/'+topics)
+        link.request('GET', '/api/events/'+topics, headers={'Authorization': self.session})
         answer = link.getresponse()
         self.assertEqual(answer.getheader('Content-Type'), 'text/event-stream')
         def following():
@@ -144,11 +149,11 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.ask(link, '/api/settings', b'not json')[0], 400)
         self.assertIs(link.sock, sock)
         # A body that holds a request of its own, sent by another site, must not be answered.
-        inner = f'GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n'
+        inner = f'GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: {self.session}\r\n\r\n'
         for headers in ('Origin: http://example.com\r\n', 'Transfer-Encoding: chunked\r\n'):
             for method in ('GET', 'POST', 'PUT'):
                 with socket.create_connection(('127.0.0.1', self.port), timeout=5) as raw:
-                    raw.sendall(f'{method} /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n{headers}'
+                    raw.sendall(f'{method} /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: {self.session}\r\n{headers}'
                                 f'Content-Length: {len(inner)}\r\n\r\n{inner}'.encode())
                     received = b''
                     try:
@@ -159,6 +164,118 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(received.count(b'HTTP/1.1 '), 1, (method, headers))
                 self.assertNotIn(b' 200 ', received)
         self.assertEqual(self.ask(self.connect(), '/api/settings', b'x'*65537)[0], 413)
+
+    def test_sign_in_required(self):
+        """Without the session, nothing under /api/ answers. The page's own files do, since they hold nothing private."""
+        app = self.serve()
+        link = self.connect()
+        paths, posts = ['/api/chat/', '/api/events/status', '/api/missing', '/api/session'], ['/api/missing']
+        for service in app.services:
+            for route in service.routes:
+                method, path = route.split(' ')
+                if '(' not in path:
+                    (paths if method == 'GET' else posts).append(path)
+        self.assertGreater(len(paths)+len(posts), 10)
+        secret = self.session.split(' ')[1]
+        for header in ('', 'Bearer ', 'Bearer undefined', 'Bearer '+'x'*43, secret, 'Basic '+secret, self.session+'x', 'Bearer \xff'):
+            for path in paths:
+                self.assertEqual(self.ask(link, path, Authorization=header)[0], 403, (path, header))
+        self.assertEqual(self.ask(link, '/api/status', Authorization='', Cookie=f'dashboard-{self.port}={secret}; session={secret}')[0], 403)
+        for path in posts:
+            self.assertEqual(self.ask(self.connect(), path, {'hours':'24'}, Authorization='')[0], 403, path)
+        self.assertEqual(json.loads(self.ask(link, '/api/settings')[1])['revision'], 0)
+        for path in ('/', '/signin.html', '/shell/main.js'):
+            self.assertEqual(self.ask(link, path, Authorization='')[0], 200, path)
+        class Stray:
+            routes = {'GET /files': None}
+        with self.assertRaises(ValueError):
+            preview.PreviewApp(self.folder/'stray', [Stray()])
+
+    def test_sign_in(self):
+        app = self.serve()
+        link = self.connect()
+        key, token = app.auth.launch()
+        def trade(token, **headers):
+            link.request('POST', '/api/session', json.dumps({'token':token}), {'Origin':f'http://127.0.0.1:{self.port}',
+                         'X-Dashboard':'1', 'Content-Type':'application/json', **headers})
+            answer = link.getresponse()
+            self.assertIsNone(answer.getheader('Set-Cookie'))
+            return answer.status, json.loads(answer.read()).get('session')
+        def works(session):
+            return self.ask(link, '/api/status', Authorization=f'Bearer {session}')[0] == 200
+        self.assertEqual(self.ask(link, '/api/status')[0], 403)  # The new launch ended the session from before.
+        for bad in ('', 'x'*43, None, 7, '\ud800'):
+            self.assertEqual(trade(bad), (403, None))
+        self.assertEqual(trade(token, Origin='http://example.com'), (403, None))
+        status, session = trade(token)
+        self.assertEqual(status, 200)
+        self.assertTrue(works(session))
+        self.assertEqual(trade(token), (403, None))  # It works once.
+        self.assertTrue(works(session))
+        # The file is private, and holds no secret that could be used.
+        file = app.auth.file
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        for secret in (token, session):
+            self.assertNotIn(secret, file.read_text())
+        self.assertTrue(Auth(file).signed_in(f'Bearer {session}'))  # A restart of the server keeps the session.
+        # The end of an earlier launch, noticed late, leaves this one alone. Its own end stops the session.
+        app.auth.finish('earlier')
+        self.assertTrue(works(session))
+        app.auth.finish(key)
+        self.assertFalse(works(session))
+        self.assertEqual(trade(token), (403, None))
+        file.write_text('broken')
+        self.assertFalse(works(session))
+
+    def test_launch(self):
+        """launch.py's launch lasts as long as its connection, and streams stop with it."""
+        app = self.serve()
+        ours, theirs = os.pipe()
+        lines = io.StringIO()
+        source = open(ours)
+        self.addCleanup(source.close)
+        thread = threading.Thread(target=launch.hold, args=(app.auth, source, lines))
+        thread.start()
+        deadline = time.monotonic()+3
+        while '\n' not in lines.getvalue() and time.monotonic() < deadline:
+            time.sleep(.01)
+        word, token = lines.getvalue().split()
+        self.assertEqual(word, 'dashboard-ready')
+        self.assertRegex(token, '^[A-Za-z0-9_-]{43}$')
+        self.session = 'Bearer '+app.auth.sign_in(token)
+        app.events.publish('status', {'n':1})
+        _, answer, following = self.listen('status')
+        self.assertEqual(following()['data'], {'n':1})
+        os.close(theirs)
+        thread.join(3)
+        app.events.publish('status', {'n':2})
+        self.assertNotIn(b'"n"', answer.read())
+        self.assertEqual(self.ask(self.connect(), '/api/status')[0], 403)
+
+    def test_switches(self):
+        """A guarded route refuses until its switch is turned on in the file, and only true turns it on."""
+        ran = []
+        class Risky:
+            routes = {}
+        risky = Risky()
+        folder = self.folder/'state/config'
+        switches = Switches(folder)
+        risky.routes = {'POST /api/risky': switches.guard('terminal', lambda data: ran.append(1) or {})}
+        self.serve(risky)
+        link, file = self.connect(), folder/'switches.json'
+        self.assertEqual(set(json.loads(self.ask(link, '/api/switches')[1]).values()), {False})
+        for text in (file.read_text(), '{"terminal":"true"}', '{"terminal":1}', '{"file-writes":true}', '[]', 'broken', ''):
+            file.write_text(text)
+            self.assertEqual(self.ask(link, '/api/risky', {})[0], 403, text)
+        file.unlink()
+        self.assertEqual(self.ask(link, '/api/risky', {})[0], 403)
+        self.assertEqual(ran, [])
+        file.write_text('{"terminal":true}')
+        self.assertEqual(self.ask(link, '/api/risky', {})[0], 200)
+        self.assertEqual(self.ask(self.connect(), '/api/risky', {}, Authorization='')[0], 403)
+        self.assertEqual(ran, [1])
+        with self.assertRaises(ValueError):
+            switches.guard('missing', print)
 
     def test_failure(self):
         """An error in a service is answered and logged, and its message is not sent."""
@@ -207,7 +324,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.ask(link, '/api/settings', {'tiles':tiles, 'theme':'dark'})[0], 200)
         self.assertEqual(following()['data'], {'revision':1, 'values':{'tiles':tiles, 'theme':'dark'}})
         self.ask(link, '/api/settings', {'theme':None})
-        for bad in ({'other':'x'}, {'tiles':'x'}, {'glass':{'card-frost':101}}, {'theme':1}, {'theme':'light', 'hours':[]}):
+        for bad in ({'other':'x'}, {'tiles':'x'}, {'glass':{'card-frost':101}}, {'glassAt':[1]}, {'glassOpen':1}, {'theme':1}, {'theme':'light', 'hours':[]}):
             self.assertEqual(self.ask(link, '/api/settings', bad)[0], 400, bad)
         kept = {'revision':2, 'values':{'tiles':tiles}}
         self.assertEqual(json.loads(self.ask(link, '/api/settings')[1]), kept)
@@ -280,7 +397,7 @@ class DashboardTest(unittest.TestCase):
         def fetch():
             try:
                 with socket.create_connection(('127.0.0.1', self.port), timeout=5) as sock:
-                    sock.sendall(f'GET /shell/ui.js HTTP/1.0\r\nHost: 127.0.0.1:{self.port}\r\n\r\n'.encode())
+                    sock.sendall(f'GET /shell/ui.js HTTP/1.0\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: {self.session}\r\n\r\n'.encode())
                     replies.append(sock.recv(12))
             except OSError as exc:
                 replies.append(exc)
@@ -322,12 +439,15 @@ class DashboardTest(unittest.TestCase):
 
     def test_origin(self):
         request = object.__new__(server.Handler)
-        request.server = SimpleNamespace(hosts=server.HOSTS)
         request.headers = {'Host':'127.0.0.1:8765','Origin':'http://127.0.0.1:8765'}
         self.assertTrue(request.valid())
         request.headers['Origin'] = 'https://example.org'
         self.assertFalse(request.valid())
-        request.headers = {'Host':'example.org:8765'}
+        for host in ('example.org:8765', '127.0.0.1.example.org:8765', '127x0.0.1:8765', '127.0.0.1', '127.0.0.1:8765@example.org', '', None):
+            request.headers = {'Host':host}
+            self.assertFalse(request.valid(), host)
+        # Another port on the same machine is another site.
+        request.headers = {'Host':'127.0.0.1:8765','Origin':'http://127.0.0.1:9999'}
         self.assertFalse(request.valid())
         request.headers = {'Host':'localhost:8765','Sec-Fetch-Site':'cross-site'}
         self.assertFalse(request.valid())

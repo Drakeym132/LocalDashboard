@@ -1,6 +1,7 @@
 // Signals between the shell and the apps.
 //   status(fresh)  the server answered with a new reading (fresh), or didn't answer
 //   redraw         colors, units or sizes changed, so charts and readings need repainting
+//   signedout      the server no longer accepts this page's session
 //   lost           the stream of events from the server broke off
 //   settings(keys) these settings changed, here or in another browser
 //   layout         the cards were moved, resized, added or removed

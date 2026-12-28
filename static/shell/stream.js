@@ -2,6 +2,7 @@
 //
 // Browsers allow six connections to a server across all their tabs, and each stream holds one.
 // So the page has a single stream, and none while it is hidden.
+import {session} from '/shell/api.js'
 import {emit} from '/shell/hub.js'
 
 const watchers={}, latest={}  // By topic: the functions to call, and the arguments they were last given.
@@ -33,27 +34,45 @@ function update(){
 function connect(){
   clearTimeout(retry)
   clearTimeout(quiet)
-  source?.close()
+  source?.abort()
   source=null
   topics=document.hidden?'':Object.keys(watchers).sort().join()
-  if(!topics)return
-  source=new EventSource('/api/events/'+topics)
-  source.onmessage=e=>{
-    listen()
-    const {topic,data,now}=JSON.parse(e.data)
-    if(!watchers[topic])return
-    latest[topic]=[data,now]
-    for(const fn of [...watchers[topic]])fn(data,now)
-  }
-  source.onerror=()=>{
-    emit('lost')
-    // The browser reconnects by itself unless the server refused.
-    if(source?.readyState===EventSource.CLOSED){
-      clearTimeout(retry)
-      retry=setTimeout(connect,3000)
-    }
-  }
+  if(topics)follow(source=new AbortController(),topics)
+}
+// EventSource can't send the session, so read the events from a request.
+async function follow(mine,names){
   listen()
+  try{
+    const answer=await fetch('/api/events/'+names,{headers:session(),signal:mine.signal,cache:'no-store'})
+    if(answer.status===403){
+      clearTimeout(quiet)
+      emit('lost')
+      return emit('signedout')
+    }
+    if(!answer.ok)throw Error('No events')
+    const reader=answer.body.getReader(), decoder=new TextDecoder()
+    let text=''
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done)break
+      text+=decoder.decode(value,{stream:true})
+      // An event ends with an empty line, and one may arrive in parts.
+      const events=text.split('\n\n')
+      text=events.pop()
+      for(const event of events)if(source===mine&&event.startsWith('data: '))receive(JSON.parse(event.slice(6)))
+    }
+  }catch{}
+  // It was closed on purpose, to change topics or because the page is hidden.
+  if(source!==mine)return
+  clearTimeout(quiet)
+  emit('lost')
+  retry=setTimeout(connect,3000)
+}
+function receive({topic,data,now}){
+  listen()
+  if(!watchers[topic])return
+  latest[topic]=[data,now]
+  for(const fn of [...watchers[topic]])fn(data,now)
 }
 // A tunnel can hang without closing. Readings come every 3 seconds, so a long silence means that it has.
 function listen(){

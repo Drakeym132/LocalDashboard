@@ -15,7 +15,7 @@ open .
 python3 preview.py
 ```
 
-The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample readings and chat disabled. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
+The preview opens on port 8766, signed in, with sample readings and chat disabled. To use another browser, restart the preview and open the link it prints in Terminal. Each link works once, and restarting the preview signs out the browser from before. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
 
 | File | Purpose |
 | --- | --- |
@@ -23,19 +23,21 @@ The preview opens [localhost on port 8766](http://127.0.0.1:8766) with sample re
 | `static/style.css` | Colors, typography, layout and responsive styles |
 | `static/bubble-glass.css` | Bubble Glass material, copied unchanged from the Vista design system |
 | `static/glass.css` | Default frost and tint settings, written by the Glass tile |
+| `static/signin.html` | The sign-in page |
+| `launch.py` | Run on the server by the launcher, to sign a browser in for as long as it is connected |
 | `static/shell/` | The shell: startup, the card grid, settings, the dialog and helpers the apps share |
 | `static/shell/art.js` | Lake and desert scenes behind the page, lit for the hour of the day |
 | `static/apps/monitor/` | System status, Activity, Network and Top processes |
 | `static/apps/chat/` | Codex chat |
 | `server.py` | Request handling, and the list of services |
-| `services/` | One file per service: readings, chat, settings and the event stream |
+| `services/` | One file per service: readings, chat, settings, sign-in, switches and the event stream |
 | `preview.py` | The same server on a local port, with sample readings and no Codex |
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
 | `systemd/dashboard.service` | Linux user service definition |
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Drag the slider beside the clock to see any time of day, and select Live to return to the current time. The Glass tile, opened from the sliders button in the toolbar, adjusts the frost and tint of the cards, tiles and buttons. When you run `preview.py`, its Save as default button writes the current settings to `static/glass.css`, so you can commit and deploy them. Display settings can switch between the lake and the desert, hold a time of day, or choose the appearance separately.
 
-The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network or Top processes) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement and the display settings are saved on the server, so every browser shows the same dashboard and follows changes made in another. The first browser to open the page after this was added gives the server its own. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network or Top processes) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
@@ -109,10 +111,20 @@ systemctl --user restart dashboard.service
 
 Check the service with `systemctl --user status dashboard.service` and see logs with `journalctl --user -u dashboard.service -n 30`.
 
-Double-click `mac/SignalLab.command` on your Mac and enter your SSH destination. Alternatively, run `SIGNALLAB_HOST=user@host ./mac/SignalLab.command`. For a remote user ID other than 1000, set `SIGNALLAB_UID` to the output of `id -u` on the server. Keep the launcher open while using [the live dashboard](http://127.0.0.1:8765).
+Double-click `mac/SignalLab.command` on your Mac and enter your SSH destination. Alternatively, run `SIGNALLAB_HOST=user@host ./mac/SignalLab.command`. For a remote user ID other than 1000, set `SIGNALLAB_UID` to the output of `id -u` on the server. Keep the launcher open while using the dashboard.
+
+### Sign-in
+
+The launcher opens the dashboard in your browser, signed in. Each launch picks a new port, so use the page it opens and not a bookmark. The sign-in ends when you close the launcher or open it again, so one browser is signed in at a time. Your layout, settings and open chat are kept on the server and carry over.
+
+On the server, the launcher runs `~/dashboard/launch.py`, which prints a token that works once. The page trades it for a session, which it keeps in that address's own storage and sends as a header. `/run/user/1000/dashboard.launch` holds digests of both. To sign the browser out from the server, delete that file.
+
+### Switches
+
+Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal` and `process-control`. Nothing uses them yet. Set one to `true` and refresh the page. The dashboard itself can't change them.
 
 ## Privacy
 
-- The live dashboard listens on the user's Unix socket. Only forward it to loopback on a trusted Mac. Local programs on that Mac can access the forwarded port.
+- The live dashboard listens on the user's Unix socket. Only forward it to loopback on a trusted Mac. Other programs on that Mac can reach the forwarded port, but get only the page's own files, which hold nothing private, so keep it that way in `static/`. This doesn't protect against a program that can already use your SSH key or read your browser's data.
 - Chat uses the server account's Codex allowance and read-only sandbox. It can read files. Prompts go to Codex. The dashboard's chat history lives outside this repository in `~/.local/state/signallab-dashboard/`, in addition to Codex's own session history. The card layout and display settings are in `config/settings.json` in the same folder.
 - Keep credentials, local addresses, chat data and machine-specific launchers out of commits. The Inter font is bundled under the license in `Inter-LICENSE.txt`.

@@ -19,7 +19,7 @@ for(const [layer,title] of Object.entries(LAYERS)){
     document.querySelector('.knobs').append(input)
   }
 }
-export function applyGlass(){
+function applyGlass(){
   for(const {input,key,usual} of knobs){
     const value=settings.glass?.[key]??usual
     input.value=value
@@ -51,9 +51,9 @@ function placeTuner(x,y){
 function showTuner(open){
   tuner.hidden=!open
   $('glass').setAttribute('aria-expanded',open)
-  if(open&&localStorage.glassAt)placeTuner(...JSON.parse(localStorage.glassAt))
+  if(open&&settings.glassAt)placeTuner(...settings.glassAt)
 }
-function toggleTuner(open){localStorage.glassOpen=open;showTuner(open)}
+function toggleTuner(open){save({glassOpen:open});showTuner(open)}
 $('glass').onclick=()=>toggleTuner(tuner.hidden)
 $('glass-close').onclick=()=>{toggleTuner(false);$('glass').focus()}
 tuner.querySelector('header').onpointerdown=e=>{
@@ -64,10 +64,13 @@ tuner.querySelector('header').onpointerdown=e=>{
   bar.onlostpointercapture=()=>{
     bar.onpointermove=null
     const {left,top}=tuner.getBoundingClientRect()
-    localStorage.glassAt=JSON.stringify([left,top])
+    save({glassAt:[left,top]})
   }
 }
-// Open it from the start where it fits beside the cards.
-showTuner(localStorage.glassOpen?localStorage.glassOpen==='true':innerWidth>=1910)
+// Once the settings are here, apply them. Open the tile from the start where it fits beside the cards.
+export function openGlass(){
+  applyGlass()
+  showTuner(settings.glassOpen??innerWidth>=1910)
+}
 // Keep it inside the window.
 addEventListener('resize',()=>{if(!tuner.hidden)showTuner(true)})

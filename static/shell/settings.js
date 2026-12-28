@@ -1,10 +1,10 @@
 // The card layout and display settings. The server keeps them, so every browser shows the same dashboard.
-// What belongs to one window, such as the open chat or a chart's range, stays in localStorage.
+// localStorage starts out empty at each launch, because each has its own port.
 import {api} from '/shell/api.js'
 import {emit} from '/shell/hub.js'
 import {watch} from '/shell/stream.js'
 
-// Current values by key: tiles, glass, place, scene, theme, hours and temp. A missing one has its default.
+// Current values by key, as listed in services/settings.py. A missing one has its default.
 // Read from it freely, but change it with save.
 export const settings={}
 // What the server last said, then changes on their way to it, then changes yet to be sent.

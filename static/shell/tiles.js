@@ -18,8 +18,10 @@ function saved(){
   try{
     // Before cards could be resized, the layout was three app IDs.
     const cards=settings.tiles.map((card,i)=>typeof card==='string'?{...USUAL[i],app:card}:card)
+      // Leave out an app whose switch was turned off since, and keep the rest.
+      .filter(card=>Object.hasOwn(apps,card.app))
     if(cards.length&&new Set(cards.map(card=>card.app)).size===cards.length&&cards.every(({app,w,h})=>
-      Object.hasOwn(apps,app)&&whole(w,NARROWEST,COLUMNS)&&whole(h,SHORTEST,TALLEST)))return cards.map(({app,w,h})=>({app,w,h}))
+      whole(w,NARROWEST,COLUMNS)&&whole(h,SHORTEST,TALLEST)))return cards.map(({app,w,h})=>({app,w,h}))
   }catch{}
   return USUAL.map(card=>({...card}))
 }

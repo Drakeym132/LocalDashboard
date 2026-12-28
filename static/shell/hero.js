@@ -26,7 +26,7 @@ on('status',fresh=>{
   const online=live.online
   $('connection').className=online?'online':'offline'
   $('connection').querySelector('b').textContent=online?'Online':'Offline'
-  $('connection').title=online?'Updated every 3 seconds':'Last known values. Reconnect via SSH.'
+  $('connection').title=online?'Updated every 3 seconds':'Last known values. If this lasts, open SignalLab.command again.'
 })
 on('redraw',clock)
 setInterval(clock,500)

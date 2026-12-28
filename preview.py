@@ -9,7 +9,7 @@ import socket
 import time
 import webbrowser
 
-from server import BASE, STATIC, TYPES, App, Connections, Handler
+from server import BASE, STATIC, App, Connections, Handler
 from services.chat import Chat
 
 PORT = 8766
@@ -69,25 +69,28 @@ class OfflineChat(Chat):
 
 
 class Extras:
-    """What only the preview serves: its own mark on the page, and the Glass tile's Save as default."""
+    """What only the preview serves: the Glass tile's Save as default."""
     def __init__(self):
-        self.routes = {'GET /': self.page, 'POST /api/glass': self.glass}
-
-    def page(self):
-        # The page uses this mark to say that chat is offline and to offer Save as default.
-        page = (STATIC/'index.html').read_text(encoding='utf-8').replace('<html lang="en">', '<html lang="en" data-preview>')
-        return page.encode(), TYPES['.html']
+        self.routes = {'POST /api/glass': self.glass}
 
     def glass(self, values):
         save_glass(values)
         return {}
 
 
+class PreviewApp(App):
+    def __init__(self, state, extra=()):
+        super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra])
+
+    def page(self):
+        # The page uses this mark to say that chat is offline and to offer Save as default.
+        return super().page().replace(b'<html lang="en">', b'<html lang="en" data-preview>')
+
+
 class Server(Connections, HTTPServer):
     def __init__(self, port, app):
         super().__init__(('127.0.0.1', port), Handler)
         self.app = app
-        self.hosts = {f'{name}:{self.server_port}' for name in ('127.0.0.1', 'localhost')}
 
     def get_request(self):
         sock, addr = super().get_request()
@@ -102,11 +105,12 @@ if __name__ == '__main__':
     options.add_argument('--no-open', action='store_true', help="don't open a browser")
     options = options.parse_args()
     # Git ignores state/. Each port has its own, so that two previews don't share a layout.
-    app = App(BASE/'state'/f'preview-{options.port}', Sample(), OfflineChat, [Extras()])
+    app = PreviewApp(BASE/'state'/f'preview-{options.port}')
     with Server(options.port, app) as server:
         app.start()
-        url = f'http://127.0.0.1:{options.port}'
-        print(f'Preview at {url} with sample data. Press Ctrl-C to stop.', flush=True)
+        # The link signs one browser in, and works once. Starting the preview again ends its session.
+        url = f'http://127.0.0.1:{options.port}/signin.html#{app.auth.launch()[1]}'
+        print(f'Preview with sample data. Sign in with {url}\nPress Ctrl-C to stop.', flush=True)
         if not options.no_open:
             webbrowser.open(url)
         try:

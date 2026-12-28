@@ -30,8 +30,22 @@ Before building a large change to how the interface looks or behaves, describe i
 - **Services.** `services/` holds one class per file: `monitor`, `chat`, `settings` and `events`. Each has a `routes` dict, and `App` in `server.py` lists them. `services/__init__.py` describes what a service may have.
 - **Keep-alive.** The handler speaks HTTP/1.1. A request refused before its body is read must close the connection, or the body would be taken for the next request. Use `refuse()` for that, not `reply()`.
 - **One event stream.** `/api/events/<topics>` sends the newest value of each topic (`status`, `chat`, `processes`, `settings`), starting with the current ones. The page has one stream (`shell/stream.js`), and none while it is hidden. Processes are ranked only while a page is watching.
-- **Settings on the server.** The layout and display settings are in `config/settings.json` in the state folder. `shell/settings.js` is the page's copy. The open chat, chart ranges and the Glass tile's position stay in the browser.
+- **Settings on the server.** The layout and display settings are in `config/settings.json` in the state folder. `shell/settings.js` is the page's copy. This includes the open chat, chart ranges and the Glass tile's position, because each launch has its own port and so its own browser storage.
 - **One server for preview.** `preview.py` runs the real services with a sample source of readings and a chat that refuses to start.
+
+### Phase 4: sign-in and switches (done, on `main`)
+
+- **Sign-in.** `mac/SignalLab.command` picks a random port and runs `launch.py` on the server, which starts a launch (`services/auth.py`) and prints a token that works once. `/signin.html#token` trades it at `/api/session` for a session. The page keeps that in `localStorage` and sends it as an `Authorization` header.
+- **Closed by default.** Every path under `/api/` needs the session, and `App` refuses a route anywhere else. Files in `static/` are open, because browsers can't send a header for a script, so nothing private may go there. `test_sign_in_required` tries every service's routes, unless the path has a group.
+- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal` and `process-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. No route or app uses one yet.
+- **Deploying it.** Deploy the server and use the new launcher together. The old launcher can't sign in.
+
+A first version used a cookie, a fixed port and a 30-day session. A review took it over in three ways, so keep these as they are:
+
+- **No cookies.** Browsers send them to every port of 127.0.0.1, where any program can listen.
+- **One launch at a time, on a new port.** When the tunnel drops, another program can take the port and is sent the session by the open page. The next launch ends that session, and the new port leaves behind anything planted at the old address.
+- **No navigation because a server said so.** A 403 shows a message and never reloads the page, for the same reason.
+- **No secrets in a command's arguments.** Any account on the Mac can read those. The launcher pipes the address to `osascript`.
 
 ### How an app is written
 
@@ -46,7 +60,7 @@ Follow these so that an app keeps working as the shell changes:
 
 ## What is left
 
-The order matters. Phase 4 must land before anything that can change the server.
+The order matters. Anything that can change the server must go through a switch from phase 4.
 
 ### Card grid follow-ups (small, any time)
 
@@ -54,19 +68,6 @@ The order matters. Phase 4 must land before anything that can change the server.
 - **One card per app.** `tiles.js` keys its `open` map and the layout by app ID, so each app can be on the page once. Files and Terminal will want several cards each. Give each card its own ID, and keep the app ID as a field.
 - **Keyboard.** Cards can only be resized and moved with a pointer. Add keys, or size choices in the title menu.
 - **Size presets.** One-click sizes such as half and full were offered and not yet asked for.
-
-### Phase 4: sign-in and switches
-
-Goal: only the owner's browser can use the dashboard, and each risky capability is off until turned on.
-
-Today there is no sign-in. The server listens on a private Unix socket, and `Handler.valid()` checks the `Host`, `Origin` and `Sec-Fetch-Site` headers. That stops other websites, but any program on the Mac can reach the forwarded port. For reading CPU load that is acceptable. For a terminal it is a shell for any local program.
-
-- **Session.** One workable design: the launcher (`mac/SignalLab.command`) reads a token from the server over SSH and opens the page with it after the `#`, where it is never sent in a request. The page trades it for an `HttpOnly`, `SameSite=Strict` cookie, and every route requires the cookie.
-- **Switches.** A config file on the server lists which capabilities are on (file writes, terminal, process control). Default all to off. The page asks which are on and hides the rest.
-
-Done when: a request without the cookie gets 403 on every route, and each capability refuses to act while its switch is off.
-
-Ask the owner first: whether access stays SSH-tunnel only. Opening it to the local network or a VPN means HTTPS and a real login, which is a much larger phase.
 
 ### Phase 5: Files card
 
@@ -100,14 +101,15 @@ Each of these is independent and ships on its own: a service and log viewer (`sy
 | --- | --- | --- |
 | Floating windows or cards? | Cards | Decided: cards |
 | Server dependencies | Standard library only, no build step | Not confirmed |
-| Who can reach it | SSH tunnel only | Not confirmed |
+| Who can reach it | SSH tunnel only | Decided: SSH tunnel only |
+| Browsers signed in at once | One, for as long as the launcher runs | Decided: one per launch |
 | Terminal | Yes, behind sign-in and a switch | Not confirmed |
 
 ## Working on it
 
 - **Conventions.** The server and preview use only the Python standard library. The page has no build step and no framework. Comments say why, not what. Match the surrounding style in each file.
 - **Tests.** `python3 -m unittest`. One test needs Linux and is skipped on a Mac. There are no browser tests, so check interface changes in a browser.
-- **Preview on another port.** `python3 preview.py` uses port 8766 and opens a browser. If the owner already has one running, leave it alone and start a second:
+- **Preview on another port.** `python3 preview.py` uses port 8766 and opens a browser. If the owner already has one running, leave it alone and start a second, and open the sign-in link it prints:
 
 ```bash
 python3 preview.py --port 8767 --no-open

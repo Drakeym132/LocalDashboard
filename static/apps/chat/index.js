@@ -2,6 +2,7 @@
 import {build,icon,node} from '/shell/ui.js'
 import {api,preview} from '/shell/api.js'
 import {live} from '/shell/live.js'
+import {save,settings} from '/shell/settings.js'
 import {watch} from '/shell/stream.js'
 import {modal} from '/shell/modal.js'
 
@@ -55,7 +56,7 @@ let draft=''
 export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',size:[7,3],mount(root,ctx){
   const bar=build(ctx.heading,controls), ref=build(root,markup)
   const promptBox=ref('prompt'),thread=ref('thread'),send=ref('send')
-  let current=localStorage.chatId||'',active=null,pending=false,lastRender='',version=0
+  let current=settings.chat||'',active=null,pending=false,lastRender='',version=0
   if(preview)promptBox.placeholder='Preview only · Codex is offline'
   promptBox.value=draft
   function updateButton(){
@@ -92,7 +93,8 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
     }catch{}  // The server says how chats stand again when the stream is back.
   }
   function switchChat(id){
-    current=localStorage.chatId=id
+    current=id
+    save({chat:id})
     lastRender=''
     error()
     renderChat({active,messages:[]})
@@ -143,7 +145,8 @@ export default {id:'chat',title:'Codex chat',icon:'terminal',className:'chat',si
         const sent=await api('send',{id,prompt})
         active=sent.id
         if(current===id){
-          current=localStorage.chatId=sent.id
+          current=sent.id
+          save({chat:current})
           if(promptBox.value.trim()===prompt)promptBox.value=''
           resize();lastRender=''
           promptBox.focus()
