@@ -29,9 +29,9 @@ def point(value):
 
 # The page decides what a value means, and falls back to its defaults for one that it doesn't know.
 # Each launch has its own port, and browsers keep storage by port, so even what belongs to one window is kept here:
-# the open chat and folder, the charts' ranges, and whether and where the Glass tile is open.
+# the open chat and folder, which services are listed, the charts' ranges, and whether and where the Glass tile is open.
 KEYS = dict(tiles=cards, glass=levels, place=text, scene=text, theme=text, hours=text, temp=text,
-            chat=text, range=text, activityRange=text, networkRange=text, glassOpen=flag, glassAt=point, folder=path)
+            chat=text, range=text, activityRange=text, networkRange=text, glassOpen=flag, glassAt=point, folder=path, units=text)
 
 
 class Settings:

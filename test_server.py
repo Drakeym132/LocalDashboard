@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import tempfile
 import threading
@@ -26,7 +27,7 @@ from services.monitor import Linux, Monitor, top_processes
 from services.files import Files
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
-from services import terminal
+from services import terminal, units
 
 
 class FakeCodex:
@@ -761,6 +762,184 @@ class DashboardTest(unittest.TestCase):
         self.assertNotIn('script-src', policy())
         for name in ('xterm.js', 'addon-fit.js', 'xterm.css'):
             self.assertIsNotNone(server.asset('/vendor/'+name), name)
+
+    def systemd(self):
+        """The real source, with programs in place of systemctl and journalctl that note their arguments and print a file."""
+        folder = self.folder/'programs'
+        folder.mkdir()
+        for name in ('systemctl', 'journalctl'):
+            (folder/name).write_text(f"""#!/bin/sh
+printf '%s\\n' "$@" "" >> {folder}/calls
+case " $* " in
+*" list-unit-files "*) cat {folder}/files;;
+*" list-units "*) cat {folder}/units;;
+*" show "*) cat {folder}/show;;
+*" --follow "*) cat {folder}/log; exec sleep 60;;
+*) cat {folder}/log;;
+esac
+""")
+            (folder/name).chmod(0o755)
+        patched = patch.dict(os.environ, PATH=f"{folder}:{os.environ['PATH']}")
+        patched.start()
+        self.addCleanup(patched.stop)
+        def calls():
+            found = [call.split('\n') for call in (folder/'calls').read_text().strip().split('\n\n')]
+            (folder/'calls').unlink()
+            return found
+        return folder, calls
+
+    def test_units(self):
+        folder, calls = self.systemd()
+        unit = lambda name, load='loaded', state='active': dict(unit=name, load=load, active=state, sub='running', description=name.title())
+        (folder/'units').write_text(json.dumps([unit('b.service'), unit('a@1.service', state='failed'), unit('gone.service', 'not-found')]))
+        (folder/'files').write_text(json.dumps([dict(unit_file=name, state=state) for name, state in (
+            ('b.service', 'enabled'), ('off.service', 'disabled'), ('other.service', 'alias'), ('a@.service', 'static'))]))
+        service = units.Units(Events(), units.Systemd())
+        found = service.list()
+        self.assertEqual(list(found), ['user', 'system'])
+        self.assertEqual([(unit['name'], unit['state']) for unit in found['user']],
+                         [('a@1.service', 'failed'), ('b.service', 'active'), ('off.service', 'inactive')])
+        self.assertEqual([call[0] for call in calls()], ['--user', '--user', '--system', '--system'])
+        (folder/'show').write_text('Description=A = b\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=0\n'
+                                   'MemoryCurrent=[not set]\nStateChangeTimestamp=@1798470333\nNRestarts=2\nResult=success\n')
+        self.assertEqual(service.show({'scope':'user', 'name':'b.service'}), dict(name='b.service', title='A = b', state='active',
+                         detail='running', enabled='enabled', result='success', pid=None, memory=None, since=1798470333, restarts=2))
+        # Commands and environments can hold passwords, so they aren't asked for.
+        asked = ' '.join(calls()[0])
+        for word in ('Exec', 'Environment'):
+            self.assertNotIn(word, asked)
+        secret = '[systemd-run] /usr/bin/curl --user me:secret'
+        (folder/'units').write_text(json.dumps([dict(unit('run-1.service'), description=secret)]))
+        (folder/'show').write_text(f'Description={secret}\n')
+        self.assertNotIn('secret', json.dumps([service.list(), service.show({'scope':'user', 'name':'run-1.service'})]))
+        # Without systemd, as on a Mac, the card says so and nothing else breaks.
+        with patch.dict(os.environ, PATH=str(self.folder)), self.assertLogs():
+            self.assertEqual(service.list(), {'user':None, 'system':None})
+            with self.assertRaises(ValueError):
+                service.show({'scope':'user', 'name':'b.service'})
+
+    def test_unit_log(self):
+        folder, calls = self.systemd()
+        def row(number, **more):
+            return json.dumps({'__CURSOR':f's=a;i={number}', '__REALTIME_TIMESTAMP':str(number*10**6), 'MESSAGE':f'line {number}', 'PRIORITY':'6', **more})
+        service = units.Units(Events(), units.Systemd())
+        # journalctl gives the newest first when asked to go back.
+        odd = [row(4, MESSAGE=[104, 105, 255]), row(3, MESSAGE='\x1b[31mred\x1b[0m\x07\ttab\nnext', PRIORITY='3'),
+               row(2, MESSAGE=None, PRIORITY=None, SYSLOG_IDENTIFIER=['a', 'b']), row(1, MESSAGE='x'*50000, _PID='12')]
+        (folder/'log').write_text('\n'.join(odd)+'\n')
+        what = {'scope':'system', 'name':'a@1.service'}
+        found = service.log(what)
+        self.assertFalse(found['more'])
+        self.assertEqual([(entry['time'], entry['priority']) for entry in found['entries']], [(1, 6), (2, 6), (3, 3), (4, 6)])
+        first, second, third, fourth = found['entries']
+        self.assertEqual((len(first['text']), first['pid']), (units.LONGEST, '12'))
+        self.assertEqual((second['text'], second['source']), ('', 'a b'))
+        self.assertEqual(third['text'], 'red\ttab\nnext')
+        self.assertEqual(fourth['text'], 'hi\ufffd')
+        call = calls()[0]
+        self.assertIn('--system', call)
+        self.assertIn('--unit=a@1.service', call)
+        self.assertFalse([part for part in call if part.startswith('--priority')])
+        # Earlier entries leave out the one the page has.
+        with patch.object(units, 'COUNT', 3):
+            found = service.log({**what, 'level':'warnings', 'before':'s=a;i=4'})
+        self.assertEqual(([entry['time'] for entry in found['entries']], found['more']), ([1, 2, 3], True))
+        call = calls()[0]
+        for part in ('--priority=warning', '--cursor=s=a;i=4', '--reverse', '--lines=4'):
+            self.assertIn(part, call)
+
+    def test_unit_log_follows(self):
+        folder, calls = self.systemd()
+        (folder/'log').write_text(json.dumps({'__CURSOR':'s=a;i=9', '__REALTIME_TIMESTAMP':'9000000', 'MESSAGE':'new'})+'\n')
+        service = units.Units(Events(), units.Systemd())
+        started = []
+        real = units.subprocess.Popen
+        with patch.object(units, 'HEARTBEAT', .1), patch.object(units.subprocess, 'Popen', side_effect=lambda *a, **k: started.append(real(*a, **k)) or started[-1]):
+            stream = service.follow('user', 'all', 'a%401.service', 's%3Da%3Bi%3D8')
+            self.assertEqual(next(stream), ':\n\n')
+            event = next(event for event in stream if event.startswith('data: '))
+            self.assertEqual([entry['text'] for entry in json.loads(event[6:])], ['new'])
+            self.assertEqual(next(stream), ':\n\n')
+            self.assertIsNone(started[0].poll())
+            stream.close()
+        # journalctl goes when the page does.
+        self.assertIsNotNone(started[0].returncode)
+        call = calls()[0]
+        self.assertIn('--unit=a@1.service', call)
+        self.assertEqual(call[-3:], ['--follow', '--no-tail', '--after-cursor=s=a;i=8'])
+
+    def test_units_refused(self):
+        """Nothing but a service's name, a known set and a real position reaches a program."""
+        app = self.serve()
+        link = self.connect()
+        good = {'scope':'user', 'name':'dashboard.service'}
+        for bad in ({'scope':'root'}, {'scope':None}, {'scope':['user']}, {'name':''}, {'name':None}, {'name':'*.service'}, {'name':'[a-z].service'}, {'name':'a?.service'},
+                    {'name':'dashboard'}, {'name':'ssh.socket'}, {'name':'--flush.service'}, {'name':'a b.service'}, {'name':'a\n.service'}, {'name':'a.service\n'},
+                    {'name':'../a.service'}, {'name':'a'*300+'.service'}):
+            for route in ('show', 'log'):
+                self.assertEqual(self.ask(link, '/api/units/'+route, {**good, **bad})[0], 400, bad)
+        for bad in ({'level':'debug'}, {'level':['all']}, {'before':'x y'}, {'before':'--flush'}, {'before':7}, {'before':'a\n'}):
+            self.assertEqual(self.ask(link, '/api/units/log', {**good, **bad})[0], 400, bad)
+        for path in ('root/all/a.service/', 'user/debug/a.service/', 'user/all/%2A.service/', 'user/all/a.service/--flush', 'user/all/a.service/%0A', 'user/all/..%2Fa.service/'):
+            self.assertIn(self.ask(link, '/api/units/log/'+path)[0], (400, 404), path)
+        for path, data in (('show', good), ('log', good), ('log/user/all/dashboard.service/', None)):
+            self.assertEqual(self.ask(self.connect(), '/api/units/'+path, data, Authorization='Bearer wrong')[0], 403)
+        # A position arrives as the page writes it, with its = and ; encoded.
+        app.services = [service for service in app.services if isinstance(service, units.Units)]
+        app.services[0].source.follow = lambda *what: iter_once(what)
+        def iter_once(what):
+            yield [dict(asked=what)]
+        for after in ('', 's=1d84;i=97c2;b=d256;m=10d8;t=663b;x=63f4'):
+            link = self.connect()
+            link.request('GET', '/api/units/log/user/all/'+urllib.parse.quote('snap\\x2da@1.service', safe='')+'/'+urllib.parse.quote(after, safe=''),
+                         headers={'Authorization':self.session})
+            answer = link.getresponse()
+            self.assertEqual(answer.status, 200)
+            event = next(line for line in answer.read().split(b'\n') if line.startswith(b'data: '))
+            self.assertEqual(json.loads(event[6:]), [{'asked':['user', 'snap\\x2da@1.service', 'all', after]}])
+        link = self.connect()
+        # The sample services go through the same checks.
+        self.assertEqual(json.loads(self.ask(link, '/api/units/show', good)[1])['state'], 'active')
+        newest = json.loads(self.ask(link, '/api/units/log', good)[1])
+        self.assertEqual((len(newest['entries']), newest['more']), (units.COUNT, True))
+        older = json.loads(self.ask(link, '/api/units/log', {**good, 'before':newest['entries'][0]['cursor']})[1])
+        self.assertEqual(older['entries'][-1]['text'].split()[-1], f"{520-units.COUNT-1})")
+
+    def test_units_on_demand(self):
+        """The services are listed only while a page is showing them, and sent again only when something has changed."""
+        app = self.serve()
+        calls = []
+        service = next(service for service in app.services if isinstance(service, units.Units))
+        found = {'user':[], 'system':[]}
+        service.list = lambda: calls.append(1) or dict(found)
+        with patch.object(units, 'PERIOD', .02):
+            threading.Thread(target=service.watch, daemon=True).start()
+            time.sleep(.1)
+            self.assertEqual(calls, [])
+            link, answer, following = self.listen('units')
+            self.assertEqual(following()['data'], {'user':[], 'system':[]})
+            count = app.events.count
+            time.sleep(.1)
+            self.assertGreater(len(calls), 1)
+            self.assertEqual(app.events.count, count)
+            found['user'] = None
+            self.assertEqual(following()['data'], {'user':None, 'system':[]})
+
+    @unittest.skipUnless(shutil.which('journalctl'), 'needs systemd')
+    def test_units_for_real(self):
+        source = units.Systemd()
+        system = source.units('system')
+        self.assertIn('systemd-journald.service', [unit['name'] for unit in system])
+        for unit in system:
+            self.assertRegex(unit['name'], units.NAME)
+        self.assertEqual(source.show('system', 'systemd-journald.service')['ActiveState'], 'active')
+        self.assertEqual(source.log('system', 'no-such-thing.service', 'all', '', 5), [])
+        rows = source.log('system', 'systemd-journald.service', 'all', '', 6)
+        if len(rows) == 6:  # The account may not be allowed to read these.
+            self.assertEqual(source.log('system', 'systemd-journald.service', 'all', rows[3]['cursor'], 2), rows[1:3])
+            stream = source.follow('system', 'systemd-journald.service', 'all', rows[3]['cursor'])
+            self.assertEqual(next(stream)[:2], rows[4:])
+            stream.close()
 
     def test_rename(self):
         app, root = self.writable()

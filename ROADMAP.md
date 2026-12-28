@@ -73,6 +73,13 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **Page.** xterm.js is the project's first outside library, unchanged in `static/vendor/` and fetched only when the card opens. It adds style elements, so the page's policy allows inline styles while the switch is on. Scripts are as restricted as before.
 - **Left out.** Clickable links, search, and showing two shells at once, which needs several cards per app.
 
+### Phase 7, first part: Services card (done, on `main`)
+
+- **Server.** `services/units.py` asks `systemctl` and `journalctl` for JSON, and only reads. It has no route that could change a service. `Units.check` lets through nothing but a plain service name, so no pattern or option reaches either program.
+- **List.** The `units` topic is refreshed every 5 seconds while a page shows the card, and sent only when something has changed.
+- **Log.** A page asks for the newest 200 entries, then follows with a stream that starts after the last one it has. The stream is a `journalctl --follow` that ends with the connection. After a break it picks up at the same place, so nothing is missing or repeated.
+- **Left out.** Starting, stopping and restarting, which would go behind `process-control`. Timers, sockets and searching in logs.
+
 ### How an app is written
 
 Follow these so that an app keeps working as the shell changes:
@@ -95,9 +102,9 @@ The order matters. Anything that can change the server must go through a switch 
 - **Keyboard.** Cards can only be resized and moved with a pointer. Add keys, or size choices in the title menu.
 - **Size presets.** One-click sizes such as half and full were offered and not yet asked for.
 
-### Phase 7: more cards
+### Phase 7, the rest: more cards
 
-Each of these is independent and ships on its own: a service and log viewer (`systemctl --user`, `journalctl`), a process manager that can stop a process, a text editor on top of the Files service, and notifications.
+Each of these is independent and ships on its own: a process manager that can stop a process, a text editor on top of the Files service, and notifications.
 
 ## Decisions that belong to the owner
 

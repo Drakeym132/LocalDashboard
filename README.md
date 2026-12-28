@@ -31,16 +31,17 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 | `static/apps/chat/` | Codex chat |
 | `static/apps/files/` | Files |
 | `static/apps/terminal/` | Terminal |
+| `static/apps/units/` | Services |
 | `static/vendor/` | xterm.js 6.0.0 and its fit addon 0.11.0, which draw the terminal. Copied unchanged from npm, apart from file names |
 | `server.py` | Request handling, and the list of services |
-| `services/` | One file per service: readings, chat, settings, files, sign-in, switches and the event stream |
+| `services/` | One file per service: readings, chat, settings, files, sign-in, switches, the terminal, systemd's services and the event stream |
 | `preview.py` | The same server on a local port, with sample readings and no Codex |
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
 | `systemd/dashboard.service` | Linux user service definition |
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Drag the slider beside the clock to see any time of day, and select Live to return to the current time. The Glass tile, opened from the sliders button in the toolbar, adjusts the frost and tint of the cards, tiles and buttons. When you run `preview.py`, its Save as default button writes the current settings to `static/glass.css`, so you can commit and deploy them. Display settings can switch between the lake and the desert, hold a time of day, or choose the appearance separately.
 
-The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes or Files) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Files, Terminal or Services) or to remove it. Choosing one that is already on the page swaps the two. The + button in the toolbar adds a card. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
@@ -139,6 +140,12 @@ The trash is `~/.local/share/Trash` on the server, and it is never emptied for y
 ```bash
 mv ~/.local/share/Trash/files/report.txt ~/report.txt && rm ~/.local/share/Trash/info/report.txt.trashinfo
 ```
+
+### Services
+
+The Services card lists the server's services, with the ones that failed first. Yours are those of your own account, such as the dashboard, and System has the rest. Select one to see how it is doing and follow its log, or only the warnings and errors in it. Show earlier goes further back.
+
+The card only looks, so it needs no switch. It doesn't show the commands or environments of services, since those can hold passwords, but it can't tell when a program writes a password in its log. A command given to `systemd-run` ends up in the log too, since systemd writes it there. System logs need your account to be in the `adm` or `systemd-journal` group. In the preview, the services are samples.
 
 ### Terminal
 

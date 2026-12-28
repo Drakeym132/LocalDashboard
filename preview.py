@@ -3,6 +3,7 @@
 This is the real server on a TCP port, so a new service or route needs nothing here unless it needs sample data.
 """
 import argparse
+import itertools
 from http.server import HTTPServer
 import math
 import socket
@@ -67,6 +68,43 @@ class Sample:
         return {field: sorted(PROCESSES, key=lambda p: p[field], reverse=True)[:5] for field in ('cpu', 'memory')}
 
 
+class SampleUnits:
+    """Stands in for services.units.Systemd."""
+    ENTRIES = 520
+    UNITS = {'user': [('dashboard.service', 'Private server dashboard', 'active', 'running'), ('sample-backup.service', 'Nightly backup', 'failed', 'failed'),
+                      ('sample-sync.service', 'Folder sync', 'inactive', 'dead')],
+             'system': [('sample-web.service', 'Sample web server', 'active', 'running'), ('sample-database.service', 'Sample database', 'active', 'running'),
+                        ('sample-setup.service', 'Prepare the disks', 'active', 'exited'), ('sample-print.service', 'Printing', 'inactive', 'dead')]}
+
+    def units(self, scope):
+        return [dict(zip(('name', 'title', 'state', 'detail'), unit)) for unit in self.UNITS[scope]]
+
+    def show(self, scope, name):
+        unit = next((unit for unit in self.units(scope) if unit['name'] == name), None)
+        if not unit:
+            return {}
+        running = unit['detail'] == 'running'
+        return dict(Description=unit['title'], ActiveState=unit['state'], SubState=unit['detail'], UnitFileState='enabled', NRestarts='0',
+                    MainPID='2101' if running else '0', MemoryCurrent=str(48*1024**2) if running else '[not set]',
+                    StateChangeTimestamp=f'@{int(time.time())-7200}', Result='exit-code' if unit['state'] == 'failed' else 'success')
+
+    def entry(self, number):
+        priority, text = [(6, 'Handled a request in 12 ms'), (6, 'Saved 3 changes'), (4, 'The disk is slow to answer'), (6, 'Handled a request in 9 ms'),
+                          (3, 'Could not reach example.org: timed out'), (7, 'Checked for work, found none')][number % 6]
+        return dict(cursor=f'n={number}', time=time.time()-3*(self.ENTRIES-number), text=f'{text} (entry {number})', source='sample', pid='2101', priority=priority)
+
+    def log(self, scope, name, level, before, count):
+        last = int(before[2:]) if before else self.ENTRIES if name != 'sample-sync.service' else 0
+        rows = [self.entry(number) for number in range(last)]
+        return [row for row in rows if level == 'all' or row['priority'] <= 4][-count:]
+
+    def follow(self, scope, name, level, after):
+        for number in itertools.count(int(after[2:])+1 if after else self.ENTRIES):
+            time.sleep(3)
+            row = dict(self.entry(number), time=time.time())
+            yield [row] if name == 'dashboard.service' and (level == 'all' or row['priority'] <= 4) else []
+
+
 class OfflineChat(Chat):
     def start(self, key, prompt):
         raise ValueError('Local preview only. Chat is available on the live server.')
@@ -91,7 +129,7 @@ class PreviewApp(App):
                 (home/name).parent.mkdir(parents=True, exist_ok=True)
                 (home/name).write_text(text)
         super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra],
-                         files=dict(root=home, changes=home/'Files', trash=state/'trash'))
+                         files=dict(root=home, changes=home/'Files', trash=state/'trash'), units=SampleUnits())
 
     def page(self):
         # The page uses this mark to say that chat is offline and to offer Save as default.

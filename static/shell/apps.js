@@ -12,8 +12,9 @@ import {activity,network} from '/apps/monitor/charts.js'
 import processes from '/apps/monitor/processes.js'
 import files from '/apps/files/index.js'
 import terminal from '/apps/terminal/index.js'
+import units from '/apps/units/index.js'
 
-export const apps=Object.fromEntries([system,chat,activity,network,processes,files,terminal].map(app=>[app.id,app]))
+export const apps=Object.fromEntries([system,chat,activity,network,processes,files,terminal,units].map(app=>[app.id,app]))
 // Leave out the apps whose switch is off. The server refuses what they would ask for in any case.
 export async function admit(){
   let on={}

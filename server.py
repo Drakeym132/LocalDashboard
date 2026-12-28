@@ -19,6 +19,7 @@ from services.monitor import Linux, Monitor
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
 from services.terminal import Terminal
+from services.units import Systemd, Units
 
 BASE = Path(__file__).resolve().parent
 STATE = Path.home() / '.local/state/signallab-dashboard'
@@ -82,11 +83,11 @@ def own_folders(state):
 
 
 class App:
-    """The services and their routes. preview.py passes its own source of readings, chat and extra services.
+    """The services and their routes. preview.py passes its own source of readings and of services, chat and extra services.
 
     Every route needs the session from signing in. One that could change the server also goes through switches.guard.
     """
-    def __init__(self, state, launch, source, chat=Chat, extra=(), files=None):
+    def __init__(self, state, launch, source, chat=Chat, extra=(), files=None, units=None):
         state.mkdir(parents=True, exist_ok=True)
         self.auth = Auth(launch)
         self.switches = Switches(state/'config')
@@ -95,7 +96,7 @@ class App:
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
         self.services = [self.auth, events, self.monitor, chat(state, events), Settings(state/'config', events),
-                         self.switches, self.files, Terminal(self.switches, self.auth), *extra]
+                         self.switches, self.files, Terminal(self.switches, self.auth), Units(events, units or Systemd()), *extra]
         self.routes = [(re.compile(route), action) for service in self.services for route, action in service.routes.items()]
         # Only paths under /api/ are looked up here, and all of them need a session.
         if not all(re.match('(GET|POST) /api/', route.pattern) for route, _ in self.routes):
