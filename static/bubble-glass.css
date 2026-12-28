@@ -1,0 +1,753 @@
+/* Bubble Glass: Vista's "Soft Frost" material, portable edition.
+
+   Packaged by the bubble-glass skill (~/.claude/skills/bubble-glass).
+   Synced from the Vista repo (~/GitHub/Vista) at f310d58. The Vista styles
+   last changed in 7a5d6c6. Values are Vista's web build (html.web-demo): a
+   flat page background with no macOS window glass behind it.
+
+   Load it unlayered, AFTER your framework CSS, so these classes beat
+   same-weight utility classes. SKILL.md has the per-stack setup.
+
+   Every departure from Vista is marked "PORT:". Everything else is a 1:1
+   copy, so a re-sync can diff value for value.
+
+   Sections:
+     1. Tokens (light :root, .dark)
+     2. .bubble-button  (+ --primary, --danger)
+     3. .bubble-tile    (+ --soft, --amount)
+     4. .control        (+ [data-active], .control-segment, .control-divider,
+                           --static)
+     5. .bubble-modal   (local)
+*/
+
+
+/* ═══ 1. Tokens ═══════════════════════════════════════════════════════════ */
+
+:root {
+  /* Project knobs. Vista sets the first two from JS; here they are plain
+     defaults you can override. */
+  --canvas-bg-light: #ffffff;         /* page background; tints .control sheen/belly */
+  --glass-action-opacity: 0.45;       /* .control frost; higher = more solid */
+  --bubble-focus-ring: hsl(215 25% 40%);       /* PORT: Vista reads hsl(var(--ring)) */
+  --bubble-danger: hsl(0 84.2% 60.2%);         /* PORT: Vista reads --destructive */
+  --bubble-danger-ink: hsl(0 0% 98%);
+  --bubble-modal-bg: #ffffff;                  /* PORT: local, for .bubble-modal */
+
+  /* Radii: modal 36 → amount tile 28 → tile 22 → pill */
+  --bubble-radius: 999px;
+  --bubble-tile-radius: 22px;
+  --bubble-tile-amount-radius: 28px;
+  --bubble-modal-radius: 36px;                 /* PORT: Vista hardcodes rounded-[36px] */
+
+  /* Neutral pill body: bright crown, cooler translucent belly */
+  --bubble-button-bg: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(250, 252, 254, 0.72) 50%,
+    rgba(240, 244, 249, 0.64) 100%);
+  --bubble-button-bg-hover: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.97) 0%,
+    rgba(252, 253, 255, 0.80) 50%,
+    rgba(244, 247, 251, 0.70) 100%);
+  --bubble-button-bg-active: linear-gradient(180deg,
+    rgba(246, 249, 252, 0.84) 0%,
+    rgba(236, 241, 247, 0.66) 100%);
+  --bubble-button-ink: rgb(16, 20, 28);
+
+  /* Opaque tile body */
+  --bubble-tile-bg-top: rgb(255, 255, 255);
+  --bubble-tile-bg-bottom: rgb(245, 248, 251);
+
+  /* Frost atoms */
+  --bubble-edge-light: rgba(255, 255, 255, 0.07);   /* inset top hairline */
+  --bubble-bloom: rgb(229, 229, 229);               /* tile upper pillow */
+  --bubble-drop-near: rgba(62, 67, 78, 0.087);      /* faint contact line */
+  --bubble-drop-far: rgba(91, 84, 84, 0.072);       /* light, even ambient lift */
+  --bubble-drop-far-tile: rgba(91, 84, 84, 0.14);   /* heavier, so big tile halos survive page zoom */
+  --bubble-drop-tile: rgba(59, 56, 56, 0.127);
+
+  /* Pillow depth: belly cushion + layered float */
+  --bubble-cushion: inset 0 -7px 10px -7px rgba(151, 155, 164, 0.193);
+  --bubble-cushion-press: inset 0 -3px 7px -6px rgba(40, 46, 61, 0.16);
+  --bubble-lift:
+    0 1px 2px 0 var(--bubble-drop-near),
+    0 4px 15px 0px var(--bubble-drop-far),
+    0 5px 20px 0px var(--bubble-drop-far);
+  --bubble-lift-hover:
+    0 1px 2px 0 var(--bubble-drop-near),
+    0 6px 20px 3px var(--bubble-drop-far),
+    0 8px 20px 4px var(--bubble-drop-far);
+  --bubble-lift-press:
+    0 1px 2px 0 var(--bubble-drop-near),
+    0 1px 14px 1px var(--bubble-drop-far),
+    0 2px 10px 2px var(--bubble-drop-far);
+
+  /* Sheens */
+  --bubble-tile-sheen: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.565) 0%,
+    rgba(255, 255, 255, 0.506) 45%,
+    rgba(255, 255, 255, 0) 100%);
+  --bubble-tile-sheen-soft: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.05) 50%,
+    rgba(255, 255, 255, 0) 100%);
+  --bubble-button-lozenge: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(255, 255, 255, 0.42) 38%,
+    rgba(255, 255, 255, 0.492) 74%);
+
+  /* Modal slab: inset white bloom + drop */
+  --modal-frost-shadow:
+    inset 0 2px 1px -1px rgba(255, 255, 255, 1),
+    inset 0 14px 36px -8px rgba(255, 255, 255, 0.90),
+    inset 0 -18px 36px -8px rgba(15, 22, 38, 0.07),
+    0 1px 2px 0 rgba(15, 22, 38, 0.06),
+    0 5px 12px -4px rgba(15, 22, 38, 0.16);
+}
+
+/* Dark: highlights dim, drops deepen, the primary inverts to bright.
+   PORT: Vista expects .dark on <html>. Composite tokens are re-declared here
+   so .dark also works on any subtree (a dark section or footer). */
+.dark {
+  --glass-fill-rgb: 33, 37, 44;
+  --bubble-focus-ring: hsl(215 20% 70%);
+  --bubble-danger: hsl(0 70% 45%);
+  --bubble-modal-bg: #1a1d23;
+
+  --bubble-button-bg: rgba(255, 255, 255, 0.10);
+  --bubble-button-bg-hover: rgba(255, 255, 255, 0.15);
+  --bubble-button-bg-active: rgba(255, 255, 255, 0.07);
+  --bubble-button-ink: rgb(241, 245, 249);
+
+  --bubble-tile-bg-top: rgb(45, 49, 58);
+  --bubble-tile-bg-bottom: rgb(37, 41, 49);
+
+  --bubble-edge-light: rgba(255, 255, 255, 0.10);
+  --bubble-bloom: rgba(255, 255, 255, 0.05);
+  --bubble-drop-near: rgba(0, 0, 0, 0.30);
+  --bubble-drop-far: rgba(0, 0, 0, 0.45);
+  --bubble-drop-far-tile: rgba(0, 0, 0, 0.45);
+  --bubble-cushion: inset 0 -5px 9px -7px rgba(15, 23, 42, 0.12);
+  --bubble-cushion-press: inset 0 -3px 7px -6px rgba(15, 23, 42, 0.12);
+  --bubble-lift:
+    0 1px 2px 0 rgba(0, 0, 0, 0.30),
+    0 4px 16px -3px rgba(0, 0, 0, 0.45);
+  --bubble-lift-hover:
+    0 1px 2px 0 rgba(0, 0, 0, 0.30),
+    0 12px 26px -6px rgba(0, 0, 0, 0.45);
+  --bubble-lift-press:
+    0 1px 2px 0 rgba(0, 0, 0, 0.30),
+    0 3px 8px -4px rgba(0, 0, 0, 0.45);
+
+  --bubble-tile-sheen: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(255, 255, 255, 0.025) 45%,
+    rgba(255, 255, 255, 0) 100%);
+  --bubble-tile-sheen-soft: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.02) 50%,
+    rgba(255, 255, 255, 0) 100%);
+  --bubble-button-lozenge: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.115) 0%,
+    rgba(255, 255, 255, 0.075) 38%,
+    rgba(255, 255, 255, 0.035) 70%,
+    rgba(255, 255, 255, 0) 100%);
+
+  --modal-frost-shadow:
+    inset 0 2px 1px -1px rgba(255, 255, 255, 0.12),
+    inset 0 14px 36px -8px rgba(255, 255, 255, 0.05),
+    inset 0 -18px 36px -8px rgba(0, 0, 0, 0.25),
+    0 1px 2px 0 rgba(0, 0, 0, 0.30),
+    0 5px 12px -4px rgba(0, 0, 0, 0.45);
+}
+
+
+/* ═══ 2. .bubble-button: pill action (Cancel / Save) ══════════════════════
+   "White to cancel, dark to commit." The class owns radius, border,
+   background, shadow, ink and press feedback. */
+
+.bubble-button {
+  /* Knobs: a contained float, tighter than the toolbar .control halo. */
+  --btn-edge: var(--bubble-edge-light);
+  --btn-cushion: var(--bubble-cushion);
+  --btn-cushion-press: var(--bubble-cushion-press);
+  --btn-lift:
+    0 2px 8px 1px var(--bubble-drop-far),
+    0 3px 15px 5px var(--bubble-drop-far);
+  --btn-lift-hover:
+    0 1px 10px -1px var(--bubble-drop-near),
+    0 3px 18px -2px var(--bubble-drop-far),
+    0 3px 19px -3px var(--bubble-drop-far);
+  --btn-lift-press:
+    0 1px 2px 0 var(--bubble-drop-near),
+    0 1px 5px -2px var(--bubble-drop-far),
+    0 2px 7px -3px var(--bubble-drop-far);
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;              /* clips the lozenge; the outer drop still paints */
+  background: var(--bubble-button-bg);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: none;
+  border-radius: var(--bubble-radius);
+  color: var(--bubble-button-ink);
+  box-shadow:
+    inset 0 1px 0 0 var(--btn-edge),
+    0 0 0 0.5px rgba(20, 30, 50, 0.05),
+    var(--btn-cushion),
+    var(--btn-lift);
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms ease,
+    background 220ms ease;
+}
+
+/* Lozenge: a soft sheen over the top half, blurred so it reads as refracted
+   light. z-index -1 inside the isolated button keeps it under the label. */
+.bubble-button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 52%;
+  border-radius: inherit;
+  background: var(--bubble-button-lozenge);
+  filter: blur(1.1px);
+  pointer-events: none;
+  opacity: 0.92;
+  transition: opacity 220ms ease;
+  z-index: -1;
+}
+
+.bubble-button:focus-visible {
+  outline: 2px solid var(--bubble-focus-ring);
+  outline-offset: 2px;
+}
+
+.bubble-button:not(:disabled):hover {
+  background: var(--bubble-button-bg-hover);
+  box-shadow:
+    inset 0 1px 0 0 var(--btn-edge),
+    0 0 0 0.5px rgba(20, 30, 50, 0.05),
+    var(--btn-cushion),
+    var(--btn-lift-hover);
+}
+.bubble-button:not(:disabled):hover::before { opacity: 1; }
+
+/* Press: body darkens, lozenge dims, drop collapses. Always on; only the
+   movement below is gated on reduced motion. */
+.bubble-button:not(:disabled):active {
+  background: var(--bubble-button-bg-active);
+  box-shadow:
+    inset 0 1px 0 0 var(--btn-edge),
+    0 0 0 0.5px rgba(20, 30, 50, 0.05),
+    var(--btn-cushion-press),
+    var(--btn-lift-press);
+}
+.bubble-button:not(:disabled):active::before { opacity: 0.5; }
+
+/* Dark neutral: restrained single drop, and the sheen rides lower. */
+.dark .bubble-button:not(.bubble-button--primary) {
+  --btn-lift:
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 2px 10px -2px rgba(0, 0, 0, 0.22);
+  --btn-lift-hover:
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 4px 14px -3px rgba(0, 0, 0, 0.28);
+  --btn-lift-press:
+    0 1px 2px rgba(0, 0, 0, 0.14),
+    0 1px 5px -2px rgba(0, 0, 0, 0.16);
+}
+.dark .bubble-button:not(.bubble-button--primary)::before {
+  height: 70%;
+}
+
+/* Primary: black glass. Shares the neutral --btn-lift so it floats at the
+   same height as its white sibling; the dark belly is the inset cushion. */
+.bubble-button--primary {
+  background: rgba(25, 25, 31, 0.911);
+  color: rgb(250, 251, 255);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.5),
+    var(--btn-lift);
+}
+.bubble-button--primary::before {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.07) 42%,
+    rgba(255, 255, 255, 0) 72%);
+}
+.bubble-button--primary:not(:disabled):hover {
+  background: rgba(25, 25, 31, 0.911);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.5),
+    var(--btn-lift-hover);
+}
+.bubble-button--primary:not(:disabled):active {
+  background: rgb(10, 10, 12);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.1),
+    inset 0 -3px 7px -6px rgba(0, 0, 0, 0.5),
+    var(--btn-lift-press);
+}
+
+/* Dark primary inverts to a bright fill so it doesn't sink into charcoal. */
+.dark .bubble-button--primary {
+  background: rgba(244, 246, 250, 0.96);
+  color: rgb(20, 22, 28);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 4px 16px -3px rgba(0, 0, 0, 0.45);
+}
+.dark .bubble-button--primary::before {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.7) 0%,
+    rgba(255, 255, 255, 0.25) 42%,
+    rgba(255, 255, 255, 0) 72%);
+}
+.dark .bubble-button--primary:not(:disabled):hover {
+  background: rgb(255, 255, 255);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 12px 28px -6px rgba(0, 0, 0, 0.5);
+}
+.dark .bubble-button--primary:not(:disabled):active {
+  background: rgb(226, 230, 238);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 3px 8px -4px rgba(0, 0, 0, 0.4);
+}
+
+/* Danger: the primary's recipe in the destructive color, for confirms that
+   delete or reset. */
+.bubble-button--danger {
+  background: color-mix(in srgb, var(--bubble-danger) 93%, transparent);
+  color: var(--bubble-danger-ink);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.5),
+    var(--btn-lift);
+}
+.bubble-button--danger::before {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.07) 42%,
+    rgba(255, 255, 255, 0) 72%);
+}
+.bubble-button--danger:not(:disabled):hover {
+  background: var(--bubble-danger);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.5),
+    var(--btn-lift-hover);
+}
+.bubble-button--danger:not(:disabled):active {
+  background: color-mix(in srgb, var(--bubble-danger) 85%, transparent);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.1),
+    inset 0 -3px 7px -6px rgba(0, 0, 0, 0.5),
+    var(--btn-lift-press);
+}
+.dark .bubble-button--danger {
+  background: color-mix(in srgb, var(--bubble-danger) 96%, transparent);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 4px 16px -3px rgba(0, 0, 0, 0.45);
+}
+.dark .bubble-button--danger::before {
+  height: 52%;
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.1) 42%,
+    rgba(255, 255, 255, 0) 72%);
+}
+.dark .bubble-button--danger:not(:disabled):hover {
+  background: var(--bubble-danger);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 12px 28px -6px rgba(0, 0, 0, 0.5);
+}
+.dark .bubble-button--danger:not(:disabled):active {
+  background: color-mix(in srgb, var(--bubble-danger) 85%, transparent);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.1),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 3px 8px -4px rgba(0, 0, 0, 0.4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bubble-button:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+  .bubble-button:not(:disabled):active {
+    transform: translateY(1px) scale(0.99);
+  }
+}
+
+
+/* ═══ 3. .bubble-tile: cushioned surface tile ═════════════════════════════
+   Opaque pillow: inset top light, faint rim, upper bloom, bottom pinch,
+   contact drop, then an outer lift. Put it on cards, summary cells and list
+   rows. Padding is yours: Vista uses 16px, and 20px on amount tiles. */
+
+.bubble-tile {
+  /* PORT: in Vista these composites live on :root, so they resolve once at
+     the root, and a per-tile --bubble-bloom or --bubble-tile-pinch changes
+     nothing. Declared here, they resolve on each tile, so the knobs work and
+     a .dark ancestor's atoms apply. */
+  --bubble-tile-shadow-base:
+    inset 0 1px 0 0 var(--bubble-edge-light),
+    0 0 0 0.5px rgba(20, 30, 50, 0.05),
+    inset 0 9px 16px -11px var(--bubble-bloom),
+    inset 0 -10px 18px -12px var(--bubble-tile-pinch, rgba(15, 23, 42, 0.07)),
+    0 1px 2px 0 var(--bubble-drop-near);
+  --bubble-tile-lift: 0 5px 20px 0px var(--bubble-drop-far-tile);
+  --bubble-tile-lift-hover:
+    0 4px 26px 1px var(--bubble-drop-far-tile),
+    0 13px 20px -1px var(--bubble-drop-far-tile);
+
+  position: relative;
+  isolation: isolate;
+  /* PORT: Vista sets radius and background at each call site. These are
+     defaults; override background for tinted tiles. */
+  border-radius: var(--bubble-tile-radius);
+  background: linear-gradient(180deg, var(--bubble-tile-bg-top), var(--bubble-tile-bg-bottom));
+  box-shadow:
+    var(--bubble-tile-shadow-base),
+    var(--bubble-tile-drop, var(--bubble-tile-lift));
+}
+
+/* Dark tiles: one restrained drop. */
+.dark .bubble-tile {
+  box-shadow:
+    var(--bubble-tile-shadow-base),
+    var(--bubble-tile-drop, 0 4px 16px -3px var(--bubble-drop-far-tile));
+}
+
+/* Top wash: above the tile's background, below its content. */
+.bubble-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--bubble-tile-sheen);
+}
+
+button.bubble-tile {
+  cursor: pointer;
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms ease;
+}
+button.bubble-tile:not(:disabled):hover {
+  box-shadow:
+    var(--bubble-tile-shadow-base),
+    var(--bubble-tile-drop-hover, var(--bubble-tile-lift-hover));
+}
+.dark button.bubble-tile:not(:disabled):hover {
+  box-shadow:
+    var(--bubble-tile-shadow-base),
+    var(--bubble-tile-drop-hover, 0 8px 24px -4px var(--bubble-drop-far-tile));
+}
+/* PORT: Vista doesn't gate this lift on reduced motion; its own rule says to. */
+@media (prefers-reduced-motion: no-preference) {
+  button.bubble-tile:not(:disabled):hover { transform: translateY(-1px); }
+}
+
+/* Amount tile: the heavier 28px curve. Tint it with a color-mix gradient,
+   for example:
+   background: linear-gradient(180deg,
+     color-mix(in oklab, hsl(142 30% 95%), white 40%),
+     color-mix(in oklab, hsl(142 30% 95%), hsl(142 55% 35%) 8%)); */
+.bubble-tile--amount {
+  border-radius: var(--bubble-tile-amount-radius);
+}
+
+/* Soft: short, wide rows (list rows, summary cells). The drop pulls into the
+   tight tier and the grey bloom neutralizes to the tile's own crown. */
+.bubble-tile--soft {
+  --bubble-tile-drop: 0 3px 15px 1px var(--bubble-drop-tile);
+  --bubble-tile-drop-hover:
+    0 2px 12px 1px var(--bubble-drop-far),
+    0 4px 12px -3px var(--bubble-drop-far);
+  --bubble-bloom: var(--bubble-tile-bg-top);
+}
+/* PORT: Vista sets --bubble-tile-sheen: var(--bubble-tile-sheen-soft) inline
+   on each soft row. Folded in here. */
+.bubble-tile--soft::before {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.22) 34%,
+    rgba(255, 255, 255, 0.06) 62%,
+    rgba(255, 255, 255, 0) 88%);
+}
+.dark .bubble-tile--soft {
+  --bubble-bloom: rgba(255, 255, 255, 0.05);
+}
+.dark .bubble-tile--soft::before {
+  background: var(--bubble-tile-sheen-soft);
+}
+
+
+/* ═══ 4. .control: toolbar pill (Vista's Today button, chevron pair) ══════
+   The same frost as .bubble-button with a wider halo, plus a sheen and belly
+   tinted toward --canvas-bg-light. Set the radius in markup (rounded-full).
+   Groups: put .control-segment children inside one .control. */
+
+.control {
+  --control-text: rgb(0, 0, 0);
+  --control-text-muted: rgb(0, 0, 0);
+  --control-hover-overlay: rgba(15, 23, 42, 0.05);
+  --control-active-overlay: rgba(15, 23, 42, 0.10);
+  --control-divider: rgba(15, 23, 42, 0.12);
+  --control-ease: cubic-bezier(0.34, 1.08, 0.64, 1);
+  --control-ease-press: cubic-bezier(0.3, 0, 0.5, 1);
+  --control-dur: 240ms;
+  --control-dur-press: 120ms;
+
+  /* Canvas-tinted sheen and belly */
+  --control-sheen: color-mix(in srgb, #ffffff 90%, var(--canvas-bg-light, #ffffff));
+  --control-belly: color-mix(in srgb, var(--canvas-bg-light, #2e3239b1) 50%, #2d323755);
+  --bubble-cushion: inset 0 -8px 12px -5px color-mix(in srgb, var(--control-belly) 60%, transparent);
+  --bubble-cushion-press: inset 0 -10px 30px -5px color-mix(in srgb, var(--control-belly) 40%, transparent);
+  --control-lozenge: linear-gradient(180deg,
+    color-mix(in srgb, var(--control-sheen) 80%, transparent) 0%,
+    color-mix(in srgb, var(--control-sheen) 34%, transparent) 40%,
+    transparent 74%);
+
+  /* Knobs: override any to retune toolbar pills on their own. */
+  --ctl-cushion: var(--bubble-cushion);
+  --ctl-cushion-press: var(--bubble-cushion-press);
+  --ctl-lift: var(--bubble-lift);
+  --ctl-lift-hover: var(--bubble-lift-hover);
+  --ctl-lift-press: var(--bubble-lift-press);
+
+  /* Recipes: edit the knobs above, not these. */
+  --control-shadow-base:
+    inset 0 1px 0 0 color-mix(in srgb, var(--control-sheen) 95%, transparent),
+    0 0 0 0.5px rgba(20, 30, 50, 0.06),
+    var(--ctl-cushion),
+    var(--ctl-lift);
+  --control-shadow-hover:
+    inset 0 1px 0 0 color-mix(in srgb, var(--control-sheen) 97%, transparent),
+    0 0 0 0.5px rgba(20, 30, 50, 0.06),
+    var(--ctl-cushion),
+    var(--ctl-lift-hover);
+  --control-shadow-press:
+    inset 0 1px 0 0 color-mix(in srgb, var(--control-sheen) 85%, transparent),
+    0 0 0 0.5px rgba(20, 30, 50, 0.05),
+    var(--ctl-cushion-press),
+    var(--ctl-lift-press);
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  /* Crown and belly scale with --glass-action-opacity; 0.45 lands on the
+     designed ~0.72 average frost. */
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, min(calc(var(--glass-action-opacity, 0.45) * 1.9), 1)) 0%,
+    rgba(255, 255, 255, min(calc(var(--glass-action-opacity, 0.45) * 1.34), 1)) 100%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: none;
+  box-shadow: var(--control-shadow-base);
+  color: var(--control-text);
+  transition:
+    transform var(--control-dur) var(--control-ease),
+    box-shadow var(--control-dur) var(--control-ease),
+    background 250ms linear;
+}
+
+.control::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 52%;
+  border-radius: inherit;
+  background: var(--control-lozenge);
+  filter: blur(1.1px);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity var(--control-dur) var(--control-ease);
+  z-index: -1;
+}
+
+.control:hover {
+  box-shadow: var(--control-shadow-hover);
+}
+
+/* :active fires when any descendant is pressed, so a group dips as one. */
+.control:active {
+  box-shadow: var(--control-shadow-press);
+  transition:
+    transform var(--control-dur-press) var(--control-ease-press),
+    box-shadow var(--control-dur-press) var(--control-ease-press),
+    background var(--control-dur-press) var(--control-ease-press);
+}
+.control:active::before { opacity: 0.5; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .control:hover { transform: translateY(-1.5px); }
+  .control:active { transform: translateY(1px) scale(0.99); }
+}
+
+/* Selected pill: solid charcoal, read as "on" through contrast, not gloss. */
+.control[data-active="true"] {
+  --control-shadow-base:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 2px 20px -6px rgba(0, 0, 0, 0.34);
+  --control-shadow-hover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 3px 28px -7px rgba(0, 0, 0, 0.40);
+  --control-shadow-press:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -3px 7px -6px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 1px 8px -4px rgba(0, 0, 0, 0.28);
+  cursor: default;
+  color: rgb(255, 255, 255);
+  background: rgb(26, 28, 33);
+}
+.control[data-active="true"]::before {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.05) 40%,
+    rgba(255, 255, 255, 0) 72%);
+}
+
+/* Dark control: smoked glass, neutral saturation, self-contained drops. */
+.dark .control {
+  --control-text: rgb(255, 255, 255);
+  --control-text-muted: rgb(255, 255, 255);
+  --control-hover-overlay: rgba(255, 255, 255, 0.06);
+  --control-active-overlay: rgba(255, 255, 255, 0.10);
+  --control-divider: rgba(255, 255, 255, 0.12);
+  --control-lozenge: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.115) 0%,
+    rgba(255, 255, 255, 0.075) 38%,
+    rgba(255, 255, 255, 0.035) 70%,
+    rgba(255, 255, 255, 0) 100%);
+  --control-shadow-base:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.4),
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    0 6px 18px -3px rgba(0, 0, 0, 0.30),
+    0 18px 44px -6px rgba(0, 0, 0, 0.40);
+  --control-shadow-hover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 -4px 8px -7px rgba(0, 0, 0, 0.4),
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    0 9px 26px -3px rgba(0, 0, 0, 0.34),
+    0 26px 58px -6px rgba(0, 0, 0, 0.46);
+  --control-shadow-press:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 -3px 7px -6px rgba(0, 0, 0, 0.4),
+    0 1px 3px rgba(0, 0, 0, 0.26),
+    0 4px 12px -5px rgba(0, 0, 0, 0.30);
+  backdrop-filter: blur(20px) saturate(100%);
+  -webkit-backdrop-filter: blur(20px) saturate(100%);
+  background: linear-gradient(180deg,
+    rgba(var(--glass-fill-rgb), min(calc(var(--glass-action-opacity, 0.45) + 0.29), 1)) 0%,
+    rgba(var(--glass-fill-rgb), min(calc(var(--glass-action-opacity, 0.45) + 0.21), 1)) 100%);
+}
+.dark .control::before {
+  height: 70%;
+}
+
+/* Dark selected pill inverts to bright, like the dark primary button. */
+.dark .control[data-active="true"] {
+  --control-shadow-base:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 8px 20px -8px rgba(0, 0, 0, 0.5);
+  --control-shadow-hover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 11px 26px -8px rgba(0, 0, 0, 0.55);
+  --control-shadow-press:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 3px 8px -4px rgba(0, 0, 0, 0.4);
+  color: rgb(0, 0, 0);
+  background: rgba(244, 246, 250, 0.96);
+}
+
+/* Segments inside one .control (icon buttons, chevron pair). Hover and press
+   paint an overlay on ::before, so they never collide with the parent's
+   lozenge. Doubled class beats framework hover utilities. */
+.control-segment.control-segment {
+  position: relative;
+  color: var(--control-text-muted);
+  transition: color var(--control-dur) var(--control-ease);
+}
+.control-segment.control-segment::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: transparent;
+  transition: background-color var(--control-dur) var(--control-ease);
+  pointer-events: none;
+}
+.control-segment.control-segment:not([data-active="true"]):hover {
+  color: var(--control-text);
+}
+.control-segment.control-segment:not([data-active="true"]):hover::before {
+  background-color: var(--control-hover-overlay);
+}
+.control-segment.control-segment:not([data-active="true"]):active::before {
+  background-color: var(--control-active-overlay);
+}
+.control-segment.control-segment[data-active="true"] {
+  color: var(--control-text);
+  cursor: default;
+}
+
+.control-divider {
+  width: 1px;
+  align-self: stretch;
+  margin: 6px 0;
+  background: var(--control-divider);
+}
+
+/* PORT: local addition, not in Vista. The same material for a large
+   container such as a nav bar: the links inside carry their own hover, so
+   the bar doesn't lift on hover or dip on press. */
+.control.control--static:hover,
+.control.control--static:active {
+  box-shadow: var(--control-shadow-base);
+  transform: none;
+}
+.control.control--static:active::before { opacity: 1; }
+
+
+/* ═══ 5. .bubble-modal: frosted slab (local) ══════════════════════════════
+   PORT: Vista has no class for this; its dialogs combine rounded-[36px], the
+   card background and box-shadow: var(--modal-frost-shadow). Packaged here
+   so other projects get the same slab. Inner tiles step down to 28/22. */
+
+.bubble-modal {
+  border-radius: var(--bubble-modal-radius);
+  background: var(--bubble-modal-bg);
+  box-shadow: var(--modal-frost-shadow);
+  overflow: hidden;
+}

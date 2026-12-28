@@ -23,12 +23,17 @@ CODEX = HOME / '.local/bin/codex'
 HOSTS = {'127.0.0.1:8765', 'localhost:8765'}
 ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
           '/app.js': ('app.js', 'text/javascript'), '/art.js': ('art.js', 'text/javascript'),
-          '/style.css': ('style.css', 'text/css'), '/inter.woff2': ('inter.woff2', 'font/woff2')}
+          '/style.css': ('style.css', 'text/css'), '/bubble-glass.css': ('bubble-glass.css', 'text/css'),
+          '/glass.css': ('glass.css', 'text/css'),
+          '/inter.woff2': ('inter.woff2', 'font/woff2')}
+# Optional desert photos, kept out of git. Without them the desert scene shows the lake.
+PHOTOS = {f'/desert/{i}.jpg': (f'desert/{i}.jpg', 'image/jpeg') for i in range(1, 17)}
 PERIOD = 3
+PROC = Path('/proc')
 
 
-def cpu_counts():
-    counts = list(map(int, Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
+def cpu_counts(proc=PROC):
+    counts = list(map(int, (proc/'stat').read_text().splitlines()[0].split()[1:9]))
     return sum(counts), counts[3]+counts[4]
 
 
@@ -61,11 +66,39 @@ def gpu_stats():
         return None
 
 
+def process_times(proc):
+    """Map (pid, start time) to name, CPU ticks and resident bytes. Never reads command arguments."""
+    found = {}
+    for path in proc.glob('[0-9]*/stat'):
+        try:
+            # The name is in parentheses and may itself contain spaces or parentheses.
+            head, _, tail = path.read_text(errors='replace').rpartition(')')
+            fields = tail.split()
+            found[path.parent.name, fields[19]] = (
+                head.split('(', 1)[1], int(fields[11])+int(fields[12]), int(fields[21])*os.sysconf('SC_PAGE_SIZE'))
+        except (OSError, IndexError, ValueError):
+            pass  # The process exited while we were reading.
+    return found
+
+
+def top_processes(proc=PROC, wait=.5, limit=5):
+    """The busiest processes by share of total CPU, and the largest by resident memory."""
+    total, before = cpu_counts(proc)[0], process_times(proc)
+    time.sleep(wait)
+    after = process_times(proc)
+    elapsed = max(1, cpu_counts(proc)[0]-total)
+    rows = [dict(pid=int(key[0]), name=name, memory=memory,
+                 cpu=round(100*max(0, ticks-before[key][1])/elapsed, 1) if key in before else 0)
+            for key, (name, ticks, memory) in after.items()]
+    return {field: sorted(rows, key=lambda row: row[field], reverse=True)[:limit] for field in ('cpu', 'memory')}
+
+
 class Monitor:
     def __init__(self):
         self.latest = {}
         self.previous = (time.monotonic(), cpu_counts(), network())
         self.history = collections.deque(maxlen=60)
+        self.hour = collections.deque(maxlen=3600//PERIOD)  # [time, cpu, gpu, ram, download, upload]
         cpu = re.search(r'model name\s*:\s*(.*)', Path('/proc/cpuinfo').read_text())
         self.model = cpu[1].split(' @')[0].replace('11th Gen Intel(R) Core(TM) ', 'Intel ') if cpu else platform.machine()
         try:
@@ -87,7 +120,9 @@ class Monitor:
         disk = shutil.disk_usage('/')
         gpu = gpu_stats()
         self.history.append([cpu, gpu['load'] if gpu else None, round(100*ram[0]/ram[1], 3)])
-        self.latest = dict(sample=time.time(), name=platform.node(), zone=self.zone, os=platform.freedesktop_os_release()['PRETTY_NAME'],
+        stamp = time.time()
+        self.hour.append([round(stamp), *self.history[-1], *(rates or (None, None))])
+        self.latest = dict(sample=stamp, name=platform.node(), zone=self.zone, os=platform.freedesktop_os_release()['PRETTY_NAME'],
                            uptime=int(float(Path('/proc/uptime').read_text().split()[0])),
                            cpu=cpu, model=self.model, temp=temperature(), gpu=gpu, ram=ram,
                            disk=[disk.used, disk.total], rates=rates, interface=net[0] if net else None,
@@ -221,13 +256,15 @@ class Handler(BaseHTTPRequestHandler):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', mime)
-        self.send_header('Cache-Control', 'no-store' if mime != 'font/woff2' else 'private, max-age=86400')
+        self.send_header('Cache-Control', 'private, max-age=86400' if mime in ('font/woff2', 'image/jpeg') else 'no-store')
         self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        # The socket's timeout covers a whole write, so send large files in pieces.
+        for start in range(0, len(body), 65536):
+            self.wfile.write(body[start:start+65536])
 
     def valid(self):
         host = self.headers.get('Host')
@@ -241,8 +278,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ASSETS:
             name, mime = ASSETS[self.path]
             return self.reply((BASE/'static'/name).read_bytes(), mime=mime)
+        if self.path in PHOTOS:
+            name, mime = PHOTOS[self.path]
+            photo = BASE/'static'/name
+            return self.reply(photo.read_bytes(), mime=mime) if photo.is_file() else self.reply({}, 404)
         if self.path == '/api/status':
             return self.reply(dict(monitor.latest, now=time.time()))
+        if self.path == '/api/history':
+            return self.reply({'rows': list(monitor.hour)})
+        if self.path == '/api/processes':
+            return self.reply(top_processes())
         if re.fullmatch(r'/api/chat/(?:[a-f0-9]{32})?', self.path):
             return self.reply(chat.view(self.path.split('/')[-1]))
         self.reply({}, 404)

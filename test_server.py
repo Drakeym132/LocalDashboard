@@ -1,6 +1,8 @@
 import io
 import json
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -66,9 +68,81 @@ class DashboardTest(unittest.TestCase):
         request = object.__new__(Preview)
         request.headers = {'Host': '127.0.0.1:8766'}
         self.assertTrue(request.valid())
+        request.path = '/api/send'
         with patch.object(request, 'reply') as reply:
             request.do_POST()
             self.assertEqual(reply.call_args.args[1], 403)
+
+    def test_save_glass(self):
+        import preview
+        target = self.folder/'glass.css'
+        values = {f'{layer}-{kind}': 50 for layer in preview.LAYERS for kind in ('frost', 'tint')}
+        request = object.__new__(preview.Preview)
+        request.path = '/api/glass'
+        def post(data, **headers):
+            body = json.dumps(data).encode()
+            request.rfile = io.BytesIO(body)
+            request.headers = {'Host':'127.0.0.1:8766', 'Origin':'http://127.0.0.1:8766', 'X-Dashboard':'1',
+                               'Content-Type':'application/json', 'Content-Length':str(len(body)), **headers}
+            with patch.object(request, 'reply') as reply:
+                request.do_POST()
+            return (reply.call_args.args + (200,))[1]
+        with patch.object(preview, 'GLASS', target):
+            self.assertEqual(post(values, Origin='http://example.com'), 403)
+            for bad in ([], {}, {**values, 'card-frost':101}, {**values, 'card-frost':'1;}'}, {**values, 'extra':1}):
+                self.assertEqual(post(bad), 400)
+            self.assertFalse(target.exists())
+            self.assertEqual(post({**values, 'tile-frost':85}), 200)
+        self.assertIn('--tile-frost:0.85;', target.read_text())
+
+    def test_slow_download(self):
+        """A steady but slow reader gets the whole file, even when it takes longer than the timeout."""
+        body = b'x'*1_000_000
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        ours.settimeout(.4)
+        theirs.settimeout(5)
+        request = object.__new__(server.Handler)
+        request.request_version, request.requestline = 'HTTP/1.0', ''
+        request.wfile = server.socketserver._SocketWriter(ours)
+        failed = []
+        def send():
+            try:
+                request.reply(body, mime='image/jpeg')
+            except OSError as exc:
+                failed.append(exc)
+            ours.shutdown(socket.SHUT_WR)
+        thread = threading.Thread(target=send)
+        thread.start()
+        received = b''
+        while piece := theirs.recv(8192):
+            received += piece
+            time.sleep(.01)
+        thread.join()
+        self.assertEqual(failed, [])
+        self.assertEqual(received.split(b'\r\n\r\n', 1)[1], body)
+
+    def test_assets_exist(self):
+        for name, _ in server.ASSETS.values():
+            self.assertTrue((server.BASE/'static'/name).is_file(), name)
+
+    def test_top_processes(self):
+        def write(pid, name, ticks, pages):
+            (self.folder/pid).mkdir(exist_ok=True)
+            fields = ['S'] + ['0']*10 + [str(ticks), '0'] + ['0']*6 + ['55', '0', str(pages)]
+            (self.folder/pid/'stat').write_text(f'{pid} ({name}) ' + ' '.join(fields))
+        def load(total, busy):
+            (self.folder/'stat').write_text(f'cpu {total} 0 0 0 0 0 0 0\n')
+            write('10', 'odd) (name', busy, 1)
+            write('20', 'large', 5, 900)
+        load(1000, 100)
+        with patch('server.time.sleep', side_effect=lambda _: load(1200, 150)):
+            top = server.top_processes(self.folder)
+        self.assertEqual([p['name'] for p in top['cpu']], ['odd) (name', 'large'])
+        self.assertEqual(top['cpu'][0]['cpu'], 25)
+        self.assertEqual(top['memory'][0]['pid'], 20)
+        self.assertEqual(set(top['cpu'][0]), {'pid', 'name', 'cpu', 'memory'})
 
     def test_unknown_thread(self):
         with self.assertRaises(ValueError):
@@ -91,6 +165,7 @@ class DashboardTest(unittest.TestCase):
         monitor = server.Monitor()
         monitor.sample()
         self.assertIsNone(monitor.latest['gpu'])
+        self.assertEqual(len(monitor.hour[0]), 6)
         self.assertGreater(monitor.latest['ram'][1], 0)
         self.assertGreater(monitor.latest['disk'][1], 0)
         self.assertTrue(0 <= monitor.latest['cpu'] <= 100)
