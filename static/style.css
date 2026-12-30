@@ -1,8 +1,12 @@
 /* SignalLab layout, type and color. The glass itself lives in bubble-glass.css, which loads after this file. */
 @font-face{font-family:Inter;src:url('/inter.woff2') format('woff2');font-weight:100 900;font-display:swap}
+/* Albert Sans's lowercase is small for its size, so it is scaled up to keep small labels readable, and weights run a little above the usual. Inter fills in any missing characters. */
+@font-face{font-family:'Albert Sans';src:url('/albertsans.woff2') format('woff2');font-weight:300 900;font-display:swap;size-adjust:104%}
+/* Albert Sans has no fixed-width digits, so numbers that update or line up in columns take Inter's, which match its height and width. */
+@font-face{font-family:Digits;src:url('/inter.woff2') format('woff2');font-weight:100 900;font-display:swap;unicode-range:U+30-39}
 *{box-sizing:border-box}
 :root{
-  font:15px Inter,-apple-system,BlinkMacSystemFont,sans-serif;color-scheme:light;
+  font:570 15px 'Albert Sans',Inter,-apple-system,BlinkMacSystemFont,sans-serif;color-scheme:light;
   --ink:#201f2e;--gray:#5b5c6c;--line:#1f1d3a1a;--track:#1f1d3a14;
   --accent:#6544d6;--accent-tint:#efeaff;
   --cpu:#805de9;--gpu:#2582b4;--memory:#0e9175;--storage:#d47a28;--down:#0e9175;--up:#805de9;
@@ -20,7 +24,7 @@
 .night{--scene-ink:#f3f3fc;--scene-soft:#c9cce6;background:#0f1531}
 html{background:#a9c0d4}
 body,h1,h2,h3,p{margin:0}
-body{color:var(--ink);letter-spacing:-.015em;-webkit-font-smoothing:antialiased}
+body{color:var(--ink);letter-spacing:-.006em;-webkit-font-smoothing:antialiased}
 #landscape{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
 main{width:min(1200px,92%);margin:0 auto;padding:0 0 24px}
 button,textarea{font:inherit;color:inherit;letter-spacing:inherit}
@@ -29,7 +33,7 @@ button:disabled{cursor:default}
 .control:focus-visible,.bubble-tile:focus-visible,canvas:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:2px}
 i{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-style:normal}
 i svg{width:1em;height:1em;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.bubble-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0;padding:10px 18px;font-size:13px;font-weight:500;line-height:1.2}
+.bubble-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0;padding:10px 18px;font-size:13px;font-weight:550;line-height:1.2}
 .bubble-button i{font-size:16px}
 .bubble-button.round{width:36px;height:36px;padding:0}
 .bubble-button.round i{font-size:18px}
@@ -51,6 +55,8 @@ i svg{width:1em;height:1em;stroke:currentColor;stroke-width:1.8;fill:none;stroke
 .dark{--glass:rgb(33 37 44);--tint:oklch(from var(--scene-tint) .4 min(calc(c*1.6),.1) h);--card-top:.25;--card-bottom:.17;--menu-lift:.4}
 .dark.night{--card-top:-.09;--card-bottom:-.17;--menu-lift:-.02}
 
+.scrub output,.metric strong,.network>span,.charted .summary,.rankings b,.listing small,.uploads small,.unit-facts b,#content b{font-family:Digits,'Albert Sans',Inter,sans-serif;font-variant-numeric:tabular-nums}
+
 /* Clock and toolbar */
 /* Clearer glass than the panels, with a faint sheen. Light mode is milkier and has a wider blur. */
 html .hero .control{
@@ -64,9 +70,8 @@ html.dark .hero .control{
 }
 html:not(.dark) .hero{--good:#07503a}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:24px}
-.toolbar{display:flex;gap:10px}
-.status,.uptime,.group{height:40px;white-space:nowrap;border-radius:999px;font-size:14px;font-weight:500}
+.toolbar{grid-area:toolbar;justify-self:end;display:flex;gap:10px}
+.status,.uptime,.group{height:40px;white-space:nowrap;border-radius:999px;font-size:14px;font-weight:550}
 .status,.uptime{gap:8px;padding:0 17px}
 .status>i{font-size:17px}
 .group{display:flex}
@@ -77,27 +82,27 @@ html:not(.dark) .hero{--good:#07503a}
 .group button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-4px}
 #connection{gap:7px;margin-left:6px;color:var(--wait)}
 #connection span{width:8px;height:8px;background:currentColor;border-radius:50%}
-#connection b{font-weight:560}
+#connection b{font-weight:610}
 #connection.online{color:var(--good)}
 #connection.online span{background:var(--good-dot)}
 #connection.offline{color:var(--bad)}
-.hero{height:var(--hero);display:flex;flex-direction:column}
+.hero{height:var(--hero);padding:24px 0;display:grid;grid-template:"when toolbar" auto "when scrub" 1fr/auto minmax(0,1fr);column-gap:24px}
 .uptime i{font-size:17px}
-/* Centered between the bar and the tiles, then raised so the gap above measures from the date's baseline. */
-.time{position:relative;top:-5px;margin-left:calc(8px - .05em);display:flex;align-items:baseline;gap:12px;font-size:clamp(68px,7.4vw,100px);line-height:1;font-weight:570;letter-spacing:-.065em;font-variant-numeric:tabular-nums;color:var(--scene-ink)}
-.time small{font-size:.3em;letter-spacing:-.04em;font-weight:550}
-#date{margin-left:8px;color:var(--scene-soft);white-space:nowrap;font-size:27px;font-weight:550;letter-spacing:-.035em;line-height:1.2}
-.uptime strong{font-weight:600}
-.lower{flex:1;min-height:0;display:flex;align-items:center;justify-content:space-between;gap:24px}
+/* The clock sets the type size, and the date and am/pm scale from it. */
+.when{grid-area:when;align-self:center;min-width:0;margin-left:4px;font-size:clamp(65px,7.3vw,100px);white-space:nowrap}
+.time{display:flex;align-items:baseline;font-variant-numeric:proportional-nums;line-height:.92;font-weight:650;letter-spacing:-.02em;color:var(--scene-ink)}
+.time small{margin-left:.06em;font-size:.68em;font-weight:650;letter-spacing:-.01em}
+#date{margin:.32em 0 0 .08em;color:var(--scene-soft);font-size:.33em;font-weight:650;letter-spacing:-.005em;line-height:1.2}
+.uptime strong{font-weight:650}
 
 /* Slider that moves the background through the day */
-.scrub{flex:0 1 500px;min-width:0;display:flex;align-items:center;gap:12px;height:44px;padding:0 17px 0 7px;border-radius:999px;font-size:13px;font-weight:500}
-.scrub button{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:999px;background:var(--track);font-weight:560}
+.scrub{grid-area:scrub;place-self:end;width:min(500px,100%);min-width:0;display:flex;align-items:center;gap:12px;height:44px;padding:0 17px 0 7px;border-radius:999px;font-size:13px;font-weight:550}
+.scrub button{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:999px;background:var(--track);font-weight:610}
 .scrub button::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.45}
 .scrub button[aria-pressed=true]{color:var(--good)}
 .scrub button[aria-pressed=true]::before{background:var(--good-dot);opacity:1}
 .scrub button:focus-visible{outline:2px solid var(--bubble-focus-ring)}
-.scrub output{min-width:60px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.scrub output{min-width:60px;text-align:right;white-space:nowrap}
 #hour{--range:linear-gradient(90deg,#141d42 0%,#1d2a5c 20%,#e79a9c 27%,#f5cf9a 31%,#8fc0ee 38%,#6ea8e2 60%,#8fb4e0 68%,#f0a662 75%,#7a5590 79%,#1d2a5c 86%,#141d42 100%)}
 input[type=range]{flex:1;width:100%;min-width:0;height:30px;margin:0;background:none;cursor:grab;-webkit-appearance:none;appearance:none;border-radius:999px}
 input[type=range]:active{cursor:grabbing}
@@ -115,8 +120,8 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 .tuner .bubble-button:disabled{opacity:.5}
 .tuner .bubble-button.round{width:30px;padding:0}
 .tuner .bubble-button.round i{font-size:15px}
-.knobs{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:2px 14px;font-size:13px;font-weight:500}
-.knobs small{font-size:12px;color:var(--gray);font-weight:450}
+.knobs{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:2px 14px;font-size:13px;font-weight:550}
+.knobs small{font-size:12px;color:var(--gray);font-weight:550}
 .knobs .frost{--range:linear-gradient(90deg,var(--track),var(--gray))}
 .knobs .tint{--range:linear-gradient(90deg,var(--track),oklch(from var(--scene-tint) .7 min(calc(c*1.8),.15) h))}
 
@@ -158,23 +163,23 @@ html:not(.dark) .panel{
   --bubble-button-bg-active:rgb(from var(--pill-fill) r g b/calc(var(--pill-frost)*.15 + var(--pill-tint)*.2))
 }
 .panel-heading{gap:11px;padding:0 var(--inset);height:68px;flex-shrink:0}
-h2{font-size:17px;font-weight:620;letter-spacing:-.035em;margin-right:auto}
-h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
+h2{font-size:17px;font-weight:670;letter-spacing:-.012em;margin-right:auto}
+h3{font-size:14px;font-weight:650;letter-spacing:-.005em}
 
 /* Metric tiles */
 .tiles{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(2,minmax(0,1fr)) auto;gap:14px;padding:0 var(--inset) var(--inset)}
 .metric{display:flex;flex-direction:column;min-width:0;padding:15px 16px;text-align:left}
 .cpu{--tone:var(--cpu)}.gpu{--tone:var(--gpu)}.memory{--tone:var(--memory)}.storage{--tone:var(--storage)}.network{--tone:var(--gray)}
 .metric .top{gap:9px}
-.metric b{font-size:14px;font-weight:600;margin-right:auto}
+.metric b{font-size:14px;font-weight:650;margin-right:auto}
 .badge{width:32px;height:32px;font-size:18px;border-radius:999px;color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
-.metric strong{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.045em}
+.metric strong{font-size:22px;font-weight:650;letter-spacing:-.02em}
 .metric small{font-size:12px;color:var(--gray);margin-top:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .metric canvas{flex:1;width:100%;height:0;min-height:26px;margin-top:6px;color:var(--tone)}
 .meter{height:9px;margin:auto 0;border-radius:9px;background:var(--track);overflow:hidden}
 .meter span{display:block;width:0;height:100%;border-radius:inherit;background:var(--tone);transition:width .4s}
 .network{grid-column:1/-1;flex-direction:row;gap:9px;padding:11px 16px}
-.network>span{gap:5px;font-size:13px;font-weight:520;white-space:nowrap;margin-left:8px;font-variant-numeric:tabular-nums}
+.network>span{gap:5px;font-size:13px;font-weight:570;white-space:nowrap;margin-left:8px}
 .network>span i{font-size:16px;color:var(--down)}
 .network>span:last-child i{color:var(--up)}
 
@@ -192,17 +197,17 @@ h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 .charted .legend{margin-top:0}
 .charted .plot{flex:1;min-height:0;margin-top:8px}
 .charted .plot canvas{position:absolute;inset:0;height:100%}
-.charted .summary{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:10px;font-size:13px;color:var(--gray);font-variant-numeric:tabular-nums}
+.charted .summary{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:10px;font-size:13px;color:var(--gray)}
 
 /* Top processes, by CPU and by memory */
 .rankings{flex:1;min-height:0;overflow:auto;display:grid;grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:var(--gap);padding:0 var(--inset) var(--inset)}
 .rankings>div{display:flex;flex-direction:column;min-height:0;container-type:inline-size}
-.rankings h3{margin:0 0 8px 16px;color:var(--gray)}
+.rankings h3{margin:0 0 8px 16px;color:var(--gray);font-weight:750}
 .rankings .processes{flex:1;min-height:0;gap:6px;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(28px,64px)}
 .rankings p{display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:999px;font-size:14px}
 .rankings p:not(.bubble-tile){color:var(--gray)}
 .rankings small{font-size:12px;color:var(--gray)}
-.rankings b{font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rankings b{font-weight:600;white-space:nowrap}
 @container(max-width:290px){.rankings small{display:none}}
 
 /* Files */
@@ -211,10 +216,10 @@ h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 .crumbs button+button::before{content:"/";margin:0 12px 0 -12px;opacity:.5}
 .crumbs button+button{margin-left:8px}
 .crumbs button:hover,.listing button:not(:disabled):hover{background:var(--track)}
-.crumbs button[aria-current]{color:var(--ink);font-weight:560}
+.crumbs button[aria-current]{color:var(--ink);font-weight:610}
 .crumbs button:focus-visible,.listing button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
 .readonly{flex-shrink:0;padding:0 calc(var(--inset) + 4px) 8px;font-size:12px;color:var(--gray)}
-.readonly button{padding:0;background:none;color:var(--accent);font-weight:560}
+.readonly button{padding:0;background:none;color:var(--accent);font-weight:610}
 .readonly button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:2px;border-radius:4px}
 .listing{flex:1;min-height:0;overflow:auto;margin-bottom:14px;padding:0 calc(var(--inset) - 8px)}
 .listing>div{display:flex;align-items:center}
@@ -222,7 +227,7 @@ h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 .listing i{font-size:18px;color:var(--gray)}
 .listing .folder i{color:var(--accent)}
 .listing span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.listing small{font-size:12px;color:var(--gray);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.listing small{font-size:12px;color:var(--gray);text-align:right;white-space:nowrap}
 .listing .other{opacity:.5}
 .listing p{padding:10px 12px;font-size:14px;color:var(--gray)}
 .listing .more,.uploads .more{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:999px;background:none}
@@ -230,7 +235,7 @@ h3{font-size:14px;font-weight:600;letter-spacing:-.02em}
 .uploads{flex-shrink:0;max-height:40%;overflow:auto;padding:0 calc(var(--inset) - 8px);font-size:13px}
 .uploads div{display:flex;align-items:center;gap:10px;margin-bottom:6px;padding-left:12px;border-radius:12px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 24%,transparent) calc(var(--done,0)*100%),var(--track) 0)}
 .uploads span{flex:1;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.uploads small{font-size:12px;color:var(--gray);font-variant-numeric:tabular-nums}
+.uploads small{font-size:12px;color:var(--gray)}
 .uploads .failed{background:var(--track)}
 .uploads .failed small{color:var(--bad)}
 .uploads .more{font-size:13px}
@@ -279,7 +284,7 @@ dialog:has(.preview){width:min(860px,94vw)}
 /* Chat */
 .chat .empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0}
 .emblem{width:80px;filter:drop-shadow(0 7px 12px #5531cb33)}
-.chat .empty h3{font-size:23px;letter-spacing:-.045em}
+.chat .empty h3{font-size:23px;letter-spacing:-.018em}
 .suggestions{justify-content:center;gap:12px;margin-top:8px}
 .suggestions i{color:var(--accent)}
 form{margin:0 var(--inset) var(--inset);padding:15px 14px 12px 19px}
@@ -291,9 +296,10 @@ textarea::placeholder{color:var(--gray);opacity:1}
 .actions span i{font-size:15px}
 .chat .send:disabled{opacity:.38}
 .chat .thread{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;padding:12px 26px 6px;line-height:1.62;font-size:14px}
-.chat .thread article{white-space:pre-wrap;margin-bottom:20px}
+.chat .thread article{font-weight:450;white-space:pre-wrap;margin-bottom:20px}
 .chat .thread .user{padding:10px 16px;background:var(--accent-tint);margin-left:auto;max-width:88%;width:fit-content}
-.assistant::before{content:"Codex";font-weight:650;display:block;margin-bottom:5px;color:var(--accent)}
+.assistant::before{content:"Codex";font-weight:700;display:block;margin-bottom:5px;color:var(--accent)}
+pre,code{font-weight:400}
 code{font-size:.93em;background:var(--track);padding:2px 5px;border-radius:6px}
 pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-size:13px}
 .notice,.chat .error{color:var(--bad)}
@@ -313,15 +319,15 @@ pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-s
 .units .bad small:last-child,.unit-facts .bad b{color:var(--bad)}
 .unit-facts .good b{color:var(--good)}
 .unit-facts{display:flex;flex-wrap:wrap;flex-shrink:0;gap:4px 18px;padding:0 calc(var(--inset) + 4px) 10px;font-size:13px;color:var(--gray)}
-.unit-facts b{margin-left:6px;font-weight:550;color:var(--ink);font-variant-numeric:tabular-nums}
+.unit-facts b{margin-left:6px;font-weight:600;color:var(--ink)}
 .log{flex:1;min-height:0;overflow:auto;margin:0 var(--inset) var(--inset);padding:10px 14px;border-radius:14px;background:var(--track);font:12.5px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:0;overflow-anchor:none}
 .log:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:1px}
 .log div{display:flex;gap:14px}
 .log time{flex-shrink:0;min-width:11ch;text-align:right;color:var(--gray)}
 .log span{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .log .bad span{color:var(--bad)}.log .warn span{color:var(--wait)}.log .quiet span,.log p{color:var(--gray)}
-.log h3{margin:10px 0 4px;font-size:12px;color:var(--gray)}
-.log .earlier{margin-bottom:6px;padding:7px 14px;font-family:Inter,sans-serif}
+.log h3{margin:10px 0 4px;font-size:12px;font-weight:750;color:var(--gray)}
+.log .earlier{margin-bottom:6px;padding:7px 14px;font-family:'Albert Sans',Inter,sans-serif}
 @container(max-width:520px){.units-card .units button{grid-template-columns:auto minmax(0,1fr) auto}.units-card .units small:nth-of-type(1){display:none}.units-card .units small:last-child{display:block}}
 
 /* Terminal. xterm.js measures its own letters, so none of the page's type settings may reach them. */
@@ -345,18 +351,18 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 #content p,.setting{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
 #content p{color:var(--gray);padding:11px 0}
 .setting{flex-wrap:wrap;padding:12px 0}
-#content b{font-weight:550;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+#content b{font-weight:600;color:var(--ink);text-align:right}
 #content>button{display:block;width:100%;padding:13px 18px;margin:0 0 12px;text-align:left;font-size:14px;overflow-wrap:anywhere}
 #content small{color:var(--gray);font-size:12px}
 #content>button small{display:block;margin-top:5px}
-#content>button.app{display:flex;align-items:center;gap:11px;font-weight:550}
+#content>button.app{display:flex;align-items:center;gap:11px;font-weight:600}
 #content>button.app i{font-size:19px}
 #content>button.app:disabled{opacity:.55;cursor:default}
 #content>button.app{white-space:nowrap}
-#content>button.app small{margin-left:auto;text-align:right;font-weight:400;white-space:normal}
+#content>button.app small{margin-left:auto;text-align:right;font-weight:570;white-space:normal}
 .pills .control:disabled{opacity:.4;cursor:default}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
-.pills .control{height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:500}
+.pills .control{height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:550}
 /* A card a third of the row wide. */
 @container(max-width:440px){.panel-heading .pills{gap:5px;flex-wrap:nowrap}.panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}}
 .legend{display:flex;gap:16px;margin-top:16px;font-size:12px;color:var(--gray)}
@@ -396,18 +402,16 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 @media(max-width:540px){
   .tuner.tuner,#glass,#glass+.control-divider{display:none}
   :root{--inset:12px;--hero:246px}
-  .bar{flex-direction:column-reverse;align-items:stretch;padding-top:14px}
-  .toolbar{justify-content:space-between}
+  .hero{padding:14px 0 18px;grid-template:"toolbar" auto "when" 1fr "scrub" auto/minmax(0,1fr)}
+  .toolbar{justify-self:stretch;justify-content:space-between}
   .status,.uptime,.group{height:38px}
   .toolbar{gap:7px}
-  .status,.uptime{padding:0 13px;gap:6px;font-size:13px}
+  .status,.uptime{padding:0 11px;gap:5px;font-size:13px}
+  .group button{width:41px}
   .status>i,.uptime>i,#host{display:none}
   #connection{margin-left:0}
-  .time{top:0}
-  .lower{flex-direction:column;align-items:stretch;justify-content:space-evenly;gap:0}
-  .scrub{flex:none}
-  #date{font-size:20px}
-  .time{font-size:clamp(48px,16vw,78px);gap:7px}
+  .when{font-size:clamp(54px,17.3vw,81px)}
+  .scrub{width:100%}
   .panel{border-radius:30px}
   .panel-heading{height:60px}
   .panel-heading .pills{gap:5px;flex-wrap:nowrap}
@@ -417,6 +421,8 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .rankings p{padding:0 12px;font-size:13px}
   .system{height:410px}
   .metric strong{font-size:18px}
+  .metric .top{gap:6px}
+  .charted .summary{font-size:12px}
   .badge{width:28px;height:28px;font-size:16px}
   .chat{height:500px}
   .suggestions{flex-direction:column}
@@ -426,8 +432,8 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 @media(min-width:861px) and (max-height:780px){
   :root{--hero:186px}
   main{padding:0 0 14px}
-  .bar{padding-top:20px}
-  .time{font-size:clamp(62px,11.4vh,84px)}
+  .hero{padding:20px 0}
+  .when{font-size:clamp(60px,11.3vh,85px)}
   .grid{--unit:clamp(117px,calc((100vh - var(--hero) - 14px - 4*var(--gap))/5),173px)}
   .panel-heading{height:58px}
   .tiles{gap:10px}
@@ -437,11 +443,18 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .chat .empty{gap:7px}
   .chat .empty h3{font-size:20px}
 }
-/* Too narrow for the date and toolbar to share a row, so stack them. */
+/* Too narrow for the clock and toolbar to share a row, so stack them. */
 @media(min-width:541px) and (max-width:960px){
   :root{--hero:228px}
-  .bar{flex-direction:column-reverse;align-items:flex-start}
-  .toolbar{align-self:flex-end}
-  .time{top:-3px}
+  .hero{grid-template:"toolbar toolbar" auto "when scrub" 1fr/auto minmax(0,1fr)}
+}
+/* Too narrow for the slider to sit beside the date. */
+@media(min-width:541px) and (max-width:680px){
+  :root{--hero:256px}
+  .hero{padding:18px 0;grid-template:"toolbar" auto "when" 1fr "scrub" auto/minmax(0,1fr)}
+  .toolbar{justify-self:stretch;justify-content:space-between}
+  .status>i,.uptime>i,#host{display:none}
+  #connection{margin-left:0}
+  .scrub{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.wait{animation:none}.meter span,.grip::after{transition:none}}

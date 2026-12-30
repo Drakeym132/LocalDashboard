@@ -73,7 +73,7 @@ function history(metric){
     const max=metric.format===rate?Math.max(1000,[1,2,5,10].map(n=>n*step).find(n=>n>=peak)):[5,10,25,50,100].find(n=>n>=peak)||100
     const X=t=>pad.left+(t-from)/(to-from)*(w-pad.left-pad.right)
     const Y=v=>h-pad.bottom-v/max*(h-pad.top-pad.bottom)
-    ctx.font='11px Inter, sans-serif'
+    ctx.font='570 11px "Albert Sans", Inter, sans-serif'
     ctx.fillStyle=style.getPropertyValue('--gray')
     ctx.strokeStyle=style.getPropertyValue('--line')
     for(const v of [0,max/2,max]){

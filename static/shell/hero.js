@@ -13,7 +13,7 @@ function clock() {
   const options={timeZone:stats.zone,hour:use12?'numeric':'2-digit',minute:'2-digit',hourCycle:use12?'h12':'h23'}
   const values=Object.fromEntries(new Intl.DateTimeFormat('en-US',options).formatToParts(date).map(p=>[p.type,p.value]))
   $('time').textContent=values.hour+':'+values.minute
-  $('meridiem').textContent=values.dayPeriod||''
+  $('meridiem').textContent=(values.dayPeriod||'').toLowerCase()
   $('date').textContent=date.toLocaleDateString('en-US',{timeZone:stats.zone,weekday:'long',month:'long',day:'numeric',year:'numeric'})
   const mins=Math.floor((stats.uptime+date.getTime()/1000-stats.sample)/60)
   $('uptime').textContent=(mins>=1440?Math.floor(mins/1440)+'d ':'')+Math.floor(mins%1440/60)+'h '+mins%60+'m'

@@ -1169,7 +1169,7 @@ esac
         self.assertEqual(received.split(b'\r\n\r\n', 1)[1], body)
 
     def test_assets(self):
-        for path in ('/', '/shell/main.js', '/apps/chat/index.js', '/bubble-glass.css', '/inter.woff2'):
+        for path in ('/', '/shell/main.js', '/apps/chat/index.js', '/bubble-glass.css', '/inter.woff2', '/albertsans.woff2'):
             self.assertIsNotNone(server.asset(path), path)
         for path in ('/../server.py', '/shell/../../server.py', '/%2e%2e/server.py', '/.gitignore', '/shell',
                      '/shell/', '//shell/main.js', '/shell/main.js?v=1', '/shell/missing.js', '/glass.tmp', ''):

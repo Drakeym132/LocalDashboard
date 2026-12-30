@@ -1,6 +1,7 @@
 /* The sign-in page, which stands apart from the dashboard's own. */
-:root{color-scheme:light dark;font:15px -apple-system,BlinkMacSystemFont,sans-serif}
+@font-face{font-family:'Albert Sans';src:url('/albertsans.woff2') format('woff2');font-weight:300 900;font-display:swap;size-adjust:104%}
+:root{color-scheme:light dark;font:450 15px 'Albert Sans',-apple-system,BlinkMacSystemFont,sans-serif}
 body{min-height:100vh;margin:0;display:grid;place-items:center;color:light-dark(#201f2e,#f0f1f7);background:light-dark(#a9c0d4,#0f1531)}
 main{box-sizing:border-box;width:min(400px,90%);padding:32px;border-radius:32px;background:light-dark(#f4f6fa,#21252c);box-shadow:0 12px 40px #0003}
-h1{margin:0 0 8px;font-size:20px;letter-spacing:-.02em}
+h1{margin:0 0 8px;font-size:20px;letter-spacing:-.01em}
 p{margin:0;line-height:1.5;color:light-dark(#5b5c6c,#b0b4c3)}
