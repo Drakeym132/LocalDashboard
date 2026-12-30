@@ -6,7 +6,7 @@ An edit takes effect at once.
 import functools
 import json
 
-NAMES = ('file-writes', 'terminal', 'process-control')
+NAMES = ('file-writes', 'terminal', 'process-control', 'fan-control')
 
 
 class SwitchedOff(Exception):

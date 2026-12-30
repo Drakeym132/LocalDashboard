@@ -1,4 +1,6 @@
 // Services: what runs on the server and how it is doing. Select a service to follow its log. For looking only.
+// A card with the room shows the log beside or below the list, and begins with a service that failed. In others the log takes
+// the list's place.
 import {build,fact,icon,node,pills} from '/shell/ui.js'
 import {api,session} from '/shell/api.js'
 import {live} from '/shell/live.js'
@@ -6,12 +8,18 @@ import {settings} from '/shell/settings.js'
 import {watch} from '/shell/stream.js'
 
 const markup=`
-  <nav class="crumbs" data-ref="crumbs" aria-label="Service" hidden></nav>
-  <div class="unit-facts" data-ref="facts" hidden></div>
-  <input class="filter" data-ref="filter" type="search" placeholder="Filter services" aria-label="Filter services" autocomplete="off" spellcheck="false">
-  <div class="listing units" data-ref="list"></div>
-  <div class="log" data-ref="log" role="log" aria-live="off" tabindex="0" aria-label="Log" hidden></div>`
-const SCOPES={user:'Yours',system:'System'}, LEVELS={all:'All',warnings:'Warnings'}
+  <div class="split" data-ref="split">
+    <div class="side">
+      <input class="filter" data-ref="filter" type="search" placeholder="Filter services" aria-label="Filter services" autocomplete="off" spellcheck="false" hidden>
+      <div class="items units" data-ref="list"></div>
+    </div>
+    <section class="well" data-ref="well" aria-label="Chosen service">
+      <header data-ref="head"><button class="bubble-button round back" data-ref="back" title="All services" aria-label="All services"><i data-icon="back"></i></button><span class="cut" data-ref="name"></span></header>
+      <div class="unit-facts" data-ref="facts"></div>
+      <div class="log" data-ref="log" role="log" aria-live="off" tabindex="0" aria-label="Log"></div>
+    </section>
+  </div>`
+const SCOPES={user:'Yours',system:'System'}, LEVELS={all:'All',warnings:['Warnings','Warn']}
 // Problems first, then what runs, then the rest. The server sorts by name.
 const ORDER=['failed','activating','reloading','deactivating','active','inactive']
 const rank=unit=>unit.state==='active'&&unit.detail!=='running'?4.5:(ORDER.indexOf(unit.state)+1||ORDER.length)-1
@@ -27,47 +35,95 @@ function moment(time,extra){
 const day=time=>moment(time,{hour:undefined,minute:undefined,weekday:'short',month:'short',day:'numeric',year:'numeric'})
 
 export default {id:'units',title:'Services',icon:'services',className:'units-card',size:[12,3],streams:true,mount(root,ctx){
-  const ref=build(root,markup), side=node('div','','unit-tools')
-  ctx.heading.append(side)
+  const ref=build(root,markup)
   let scope=ctx.recall('units') in SCOPES?ctx.recall('units'):'user', level='all', lists=null
   // open is the service whose log is shown. Each log shown gets its own source, so that late answers to another are dropped.
-  let open=null, source=null, retry, first='', last='', newest='', known='', pinned=true
-
-  function tools(){
-    side.replaceChildren(open?pills('Entries',LEVELS,level,key=>{level=key;show(open)})
-      :pills('Services',SCOPES,scope,key=>{scope=key;ctx.keep({units:key});list()}))
+  // chosen is whether someone selected it, rather than the card.
+  let open=null, chosen=false, source=null, retry, settling, first='', last='', newest='', known='', pinned=true
+  // Whether the card has room for both the list and a log. style.css decides.
+  const beside=()=>getComputedStyle(ref('split')).getPropertyValue('--well').trim()==='1'
+  const choose=key=>{
+    scope=key
+    ctx.keep({units:key})
+    offer()
+    // The list of the others comes back, in place of a log.
+    if(open&&!beside())close()
+    list()
+    if(beside())begin()
   }
+  const scopes=pills('Services',SCOPES,scope,choose), levels=pills('Entries',LEVELS,level,key=>{level=key;show(open)})
+  ctx.heading.append(scopes)
+  ref('head').append(levels)
+  // For a card too narrow for the buttons.
+  const offer=()=>ctx.menu({Services:Object.entries(SCOPES).map(([key,text])=>[text,()=>{scopes.show(key);choose(key)},key===scope])})
+
+  const sorted=()=>[...lists?.[scope]||[]].sort((a,b)=>rank(a)-rank(b))
   function list(){
-    const box=ref('list'), at=box.scrollTop, focused=box.contains(document.activeElement)&&document.activeElement.dataset.name
+    const box=ref('list'), filter=ref('filter'), at=box.scrollTop, focused=box.contains(document.activeElement)&&document.activeElement.dataset.name
     if(!lists)return box.replaceChildren(node('p','Loading…'))
     if(!lists[scope])return box.replaceChildren(node('p','Could not read the services on the server.'))
-    const wanted=ref('filter').value.trim().toLowerCase()
-    const units=lists[scope].filter(unit=>(unit.name+' '+unit.title).toLowerCase().includes(wanted)).sort((a,b)=>rank(a)-rank(b))
+    const wanted=filter.value.trim().toLowerCase()
+    const units=sorted().filter(unit=>(unit.name+' '+unit.title).toLowerCase().includes(wanted))
     box.replaceChildren(...units.map(unit=>{
-      const row=node('div',''), button=node('button','',tone(unit)), dot=node('i','','dot')
-      button.append(dot,node('span',plain(unit.name)),node('small',unit.title===unit.name?'':unit.title),node('small',say(unit)))
+      const button=node('button','','unit '+tone(unit)), name=node('span','','cut')
+      name.append(plain(unit.name),node('small',unit.title===unit.name?'':unit.title,'about cut'))
+      button.append(node('i','','dot'),name,node('small',say(unit),'state'))
       button.title=unit.title||unit.name
       button.dataset.name=unit.name
-      button.onclick=()=>{level='all';show({scope,name:unit.name})}
-      row.append(button)
-      return row
+      button.onclick=()=>choice({scope,name:unit.name})
+      return button
     }))
     if(!units.length)box.append(node('p',wanted?'No service matches.':'There are no services here.'))
+    point()
+    sift()
     box.scrollTop=at
     if(focused)[...box.querySelectorAll('button')].find(button=>button.dataset.name===focused)?.focus()
   }
-  function views(){
-    for(const name of ['crumbs','facts','log'])ref(name).hidden=!open
-    for(const name of ['filter','list'])ref(name).hidden=Boolean(open)
-    tools()
+  // The filter is there once the list is longer than the card.
+  function sift(){
+    const box=ref('list'), filter=ref('filter'), room=box.clientHeight+(filter.hidden?0:filter.offsetHeight+8)
+    if(box.clientHeight)filter.hidden=!filter.value&&document.activeElement!==filter&&box.scrollHeight<=room+1
+  }
+  function point(){
+    for(const button of ref('list').querySelectorAll('button'))
+      open?.scope===scope&&open.name===button.dataset.name?button.setAttribute('aria-current','true'):button.removeAttribute('aria-current')
+    ref('split').classList.toggle('chosen',Boolean(open))
+    ref('split').classList.toggle('reading',Boolean(open)&&chosen)
+  }
+  function choice(unit){
+    chosen=true
+    level='all'
+    levels.show(level)
+    show(unit)
+    ref('log').focus({preventScroll:true})
+  }
+  // Show the log of the service that needs a look most, unless one is shown already.
+  function begin(){
+    const [unit]=sorted()
+    if(!unit||open?.scope===scope)return
+    chosen=false
+    level='all'
+    levels.show(level)
+    show({scope,name:unit.name})
+  }
+  // The card changed size. A log that no one asked for goes when there is no longer room for it beside the list.
+  function fit(){
+    if(beside()){if(!open)begin()}
+    else if(open&&!chosen)close()
+    sift()
+  }
+  function close(){
+    stop()
+    open=null
+    chosen=false
+    point()
   }
   function back(){
     const name=open?.name
-    stop()
-    open=null
-    views()
+    close()
     list()
-    ;([...ref('list').querySelectorAll('button')].find(button=>button.dataset.name===name)||ref('filter')).focus()
+    ;([...ref('list').querySelectorAll('button')].find(button=>button.dataset.name===name)||ref('list')).focus()
+    if(beside())begin()
   }
   function stop(){
     clearTimeout(retry)
@@ -157,15 +213,12 @@ export default {id:'units',title:'Services',icon:'services',className:'units-car
     open=unit
     first=last=newest=''
     pinned=true
-    const mine=source=new AbortController(), box=ref('log'), home=node('button','Services'), here=node('button',plain(unit.name))
-    home.onclick=back
-    here.setAttribute('aria-current','true')
-    ref('crumbs').replaceChildren(home,here)
+    const mine=source=new AbortController(), box=ref('log')
+    ref('name').textContent=plain(unit.name)
     ref('facts').replaceChildren()
     box.replaceChildren(node('p','Loading…','none'))
-    views()
+    point()
     facts()
-    box.focus()
     try{
       const data=await api('units/log',{...unit,level})
       if(source!==mine)return
@@ -219,12 +272,14 @@ export default {id:'units',title:'Services',icon:'services',className:'units-car
   const visible=()=>document.hidden?stop():resume()
   document.addEventListener('visibilitychange',visible)
   ref('filter').oninput=list
-  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&open)back()})
-  views()
+  ref('back').onclick=back
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!beside())back()})
+  offer()
   list()
   const unwatch=watch('units',data=>{
     lists=data
-    if(!open)list()
+    list()
+    if(!open){if(beside())begin()}
     else if(JSON.stringify(data[open.scope]?.find(item=>item.name===open.name))!==known)facts()
   })
   // Keep to the newest entry when the card changes size or moves, unless someone has scrolled up.
@@ -244,7 +299,10 @@ export default {id:'units',title:'Services',icon:'services',className:'units-car
   const observer=new ResizeObserver(follows)
   observer.observe(ref('log'))
   ctx.on('layout',follows)
+  // Wait until the card has settled at a size.
+  ctx.on('redraw',()=>{clearTimeout(settling);settling=setTimeout(fit,300)})
   return ()=>{
+    clearTimeout(settling)
     stop()
     open=null
     unwatch()

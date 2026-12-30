@@ -61,7 +61,7 @@ class Sample:
         return dict(sample=now, name='Preview', os='Sample data',
                     zone='America/Chicago', uptime=86400 + int(now) % 86400,
                     cpu=cpu, model='Sample CPU', temp=40,
-                    gpu=dict(name='Sample GPU', load=gpu, temp=37, used=512, total=8192),
+                    gpu=dict(name='Sample GPU', load=gpu, temp=37, used=512, total=8192, fan=39),
                     ram=[round(ram/100*16*gib), 16*gib], disk=[74*gib, 256*gib], rates=rates, interface='demo')
 
     def processes(self):
@@ -105,6 +105,31 @@ class SampleUnits:
             yield [row] if name == 'dashboard.service' and (level == 'all' or row['priority'] <= 4) else []
 
 
+class SampleFans:
+    """Stands in for services.fans.Hwmon. The fans turn as fast as they are told, and speed up and slow down like real ones."""
+    FANS = [('x53/1', 'pump', 'Pump', 2700, 90), ('nct6798/1', 'fan', 'Fan 1', 1450, 48), ('nct6798/2', 'fan', 'Fan 2', 1800, 55), ('nct6798/5', 'fan', 'Fan 5', 1300, 0)]
+
+    def __init__(self):
+        self.set = {}
+
+    def read(self):
+        now, fans = time.time(), []
+        for key, kind, name, most, usual in self.FANS:
+            duty = self.set.get(key, usual and round(usual+4*math.sin(now/25+most)) if kind == 'fan' else usual)
+            fans.append(dict(id=key, chip=key.split('/')[0], kind=kind, name=name, rpm=round(most*duty/100+(8*math.sin(now) if duty else 0)), duty=duty,
+                             mode='fixed' if key in self.set else 'automatic' if kind == 'fan' else 'own' if duty < 100 else 'full', settable=True))
+        return fans, {'CPU': 40, 'Coolant': round(27+2*math.sin(now/60))}
+
+    def state(self, key):
+        return [None, None]
+
+    def hold(self, key, duty):
+        self.set[key] = duty
+
+    def release(self, key, state):
+        self.set.pop(key, None)
+
+
 class OfflineChat(Chat):
     def start(self, key, prompt):
         raise ValueError('Local preview only. Chat is available on the live server.')
@@ -129,7 +154,7 @@ class PreviewApp(App):
                 (home/name).parent.mkdir(parents=True, exist_ok=True)
                 (home/name).write_text(text)
         super().__init__(state, state/'launch', Sample(), OfflineChat, [Extras(), *extra],
-                         files=dict(root=home, changes=home/'Files', trash=state/'trash'), units=SampleUnits())
+                         files=dict(root=home, changes=home/'Files', trash=state/'trash'), units=SampleUnits(), fans=SampleFans())
 
     def page(self):
         # The page uses this mark to say that chat is offline and to offer saving the glass from the Appearance card's menu.

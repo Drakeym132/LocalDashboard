@@ -1,17 +1,18 @@
 // History charts: up to an hour of a metric's readings, with values on hover or by arrow key.
-import {node,pills} from '/shell/ui.js'
+import {node,pills,worded} from '/shell/ui.js'
 import {api} from '/shell/api.js'
 import {live} from '/shell/live.js'
 import {save,settings} from '/shell/settings.js'
 import {rate} from '/apps/monitor/metrics.js'
 
+const RANGES={'3':['3 min','3m'],'15':['15 min','15m'],'60':['1 hour','1h']}
 // A history chart that stays current, with buttons for its time range. The choice is saved as the setting key,
-// for one card if memory is its ctx.
+// for one card if memory is its ctx. With lanes, there is also a chart for each series on its own.
 // Call update after each reading. Nothing is drawn once alive() turns false.
-export function liveHistory(metric,key,alive=()=>true,memory={recall:key=>settings[key],keep:save}){
+export function liveHistory(metric,key,alive=()=>true,memory={recall:key=>settings[key],keep:save},lanes=false){
   let rows=[], loading=false, minutes=memory.recall(key)||'15'
-  const plot=history(metric)
-  const draw=()=>{if(rows.length)plot.draw(rows,+minutes)}
+  const plot=history(metric), singles=lanes?metric.series.map(series=>history({...metric,title:series[0],series:[series]},true)):[]
+  const draw=()=>{if(rows.length)for(const one of [plot,...singles])one.draw(rows,+minutes)}
   const load=async()=>{
     if(loading)return
     loading=true
@@ -31,27 +32,57 @@ export function liveHistory(metric,key,alive=()=>true,memory={recall:key=>settin
     if(rows.length>1200)rows.shift()
     draw()
   }
-  const range=pills('Time range',{'3':'3 min','15':'15 min','60':'1 hour'},minutes,value=>{minutes=value;memory.keep({[key]:value});draw()})
-  return {range,el:plot.el,draw,load,update}
+  const choose=value=>{
+    minutes=value
+    memory.keep({[key]:value})
+    draw()
+    offer()
+  }
+  const range=pills('Time range',RANGES,minutes,choose)
+  // The same choice in the title's menu, for a card too narrow for the buttons.
+  function offer(){memory.menu?.({'Time range':Object.entries(RANGES).map(([value,[text]])=>[text,()=>{range.show(value);choose(value)},value===minutes])})}
+  offer()
+  return {range,el:plot.el,lanes:singles.map(one=>one.el),draw,load,update}
 }
-function history(metric){
-  const el=node('div','','history'), legend=node('div','','legend')
-  const canvas=node('canvas',''), tip=node('div','','tip'), summary=node('p','Loading history…','summary')
+// A chart with its key, or if it is a lane, on a tile that names its one series and gives the reading.
+function history(metric,lane=false){
+  const el=node('div','',lane?'bubble-tile metric lane':'history'), legend=node('div','','legend')
+  const canvas=node('canvas',''), tip=node('div','','tip'), summary=node('p',lane?'':'Loading history…','summary')
+  const averages=node('table','','averages'), reading=node('strong','',metric.format===rate?'rate':'')
   canvas.tabIndex=0
   canvas.setAttribute('role','img')
   canvas.setAttribute('aria-label',metric.title+' history. Use the arrow keys to read values.')
   tip.hidden=true
   tip.setAttribute('role','status')
-  if(metric.series.length>1)for(const [name,,color] of metric.series){
-    const item=node('span',name), key=node('i','')
-    key.style.background='var('+color+')'
-    item.prepend(key);legend.append(item)
-  }
   const box=node('div','','plot')
   box.append(canvas,tip)
-  el.append(legend,box,summary)
-  let points=[],from=0,to=1,hover=null
-  const pad={left:metric.format===rate?70:42,right:6,top:28,bottom:22}
+  const several=metric.series.length>1
+  if(lane){
+    el.style.setProperty('--tone','var('+metric.series[0][2]+')')
+    const face=node('div','','face'), name=node('span','','name'), graph=node('div','','graph')
+    name.append(...worded(metric.format===rate?[metric.series[0][0],metric.series[0][3]]:metric.series[0][0]))
+    graph.append(box)
+    face.append(name,reading,summary,graph)
+    el.append(face)
+  }else el.append(legend,box,averages,summary)
+  // The current readings, in the key, and with the average and peak in the table that wide cards show.
+  const now=metric.series.map(([name,,color,brief])=>{
+    const item=node('span',''), figure=node('b',''), row=node('tr',''), head=node('th',''), cells=[node('td',''),node('td',''),node('td','')]
+    item.style.setProperty('--tone','var('+color+')')
+    head.style.setProperty('--tone','var('+color+')')
+    head.scope='row'
+    head.append(name)
+    item.append(...worded(brief?[name,brief]:name),figure)
+    row.append(head,...cells)
+    return {item,row,cells,show(texts){figure.textContent=texts[0];cells.forEach((cell,i)=>{cell.textContent=texts[i]})}}
+  })
+  if(several){
+    legend.append(...now.map(one=>one.item))
+    const top=node('tr','')
+    top.append(node('td',''),...['Now','Average','Peak'].map(text=>{const cell=node('th',text);cell.scope='col';return cell}))
+    averages.append(top,...now.map(one=>one.row))
+  }
+  let points=[],from=0,to=1,hover=null,frame={left:0,right:0}
   const at=t=>new Date(t*1000).toLocaleTimeString('en-US',{timeZone:live.stats.zone,hour:'numeric',minute:'2-digit',second:'2-digit',hourCycle:settings.hours==='24'?'h23':'h12'})
   function draw(rows,minutes){
     if(rows){
@@ -59,12 +90,23 @@ function history(metric){
       from=to-minutes*60
       points=rows.filter(r=>r[0]>=from)
       if(hover!==null&&hover>=points.length)hover=null
-      summary.replaceChildren(...metric.series.map(([name,col])=>{
-        const v=points.map(r=>r[col]).filter(n=>n!=null)
-        return node('span',(metric.series.length>1?name+': ':'')+(v.length?'Average '+metric.format(Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10)+' · Peak '+metric.format(Math.max(...v)):'No readings yet'))
+      summary.replaceChildren(...metric.series.map(([name,col],i)=>{
+        const v=points.map(r=>r[col]).filter(n=>n!=null), last=v.length?metric.format(v.at(-1)):'—'
+        const average=v.length?metric.format(Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10):'—', peak=v.length?metric.format(Math.max(...v)):'—'
+        now[i].show([last,average,peak])
+        reading.textContent=last
+        const text=node('span',several?name+': ':'')
+        text.append(...v.length?[...worded(['Average','Avg']),' '+average+' · Peak '+peak]:['No readings yet'])
+        return text
       }))
     }
     const w=canvas.clientWidth,h=canvas.clientHeight,style=getComputedStyle(el)
+    // The card shows this chart only at some sizes.
+    if(!w||!h)return
+    // A small lane is only the line, from edge to edge.
+    const bare=lane&&(w<200||h<64)
+    const pad=bare?{left:0,right:0,top:4,bottom:0}:{left:metric.format===rate?70:42,right:lane?0:6,top:lane?12:28,bottom:22}
+    frame=pad
     canvas.width=w*2;canvas.height=h*2
     const ctx=canvas.getContext('2d')
     ctx.scale(2,2)
@@ -76,15 +118,15 @@ function history(metric){
     ctx.font='570 11px "Albert Sans", Inter, sans-serif'
     ctx.fillStyle=style.getPropertyValue('--gray')
     ctx.strokeStyle=style.getPropertyValue('--line')
-    for(const v of [0,max/2,max]){
+    for(const v of bare?[]:[0,max/2,max]){
       ctx.beginPath();ctx.moveTo(pad.left,Y(v));ctx.lineTo(w-pad.right,Y(v));ctx.stroke()
       ctx.fillText(metric.format(v),0,Y(v)+4)
     }
     const start=at(from).replace(/:\d\d(?= |$)/,'')
     // A narrow chart has room only for the end.
-    if(ctx.measureText(start+'  Now').width<w-pad.left-pad.right)ctx.fillText(start,pad.left,h-5)
+    if(!bare&&ctx.measureText(start+'  Now').width<w-pad.left-pad.right)ctx.fillText(start,pad.left,h-5)
     ctx.textAlign='right'
-    ctx.fillText('Now',w-pad.right,h-5)
+    if(!bare)ctx.fillText('Now',w-pad.right,h-5)
     for(const [,col,color] of metric.series){
       const ink=style.getPropertyValue(color)
       // Break the line wherever samples are missing.
@@ -99,9 +141,9 @@ function history(metric){
         ctx.beginPath()
         run.forEach(p=>ctx.lineTo(...p))
         ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke()
-        if(metric.series.length===1){
+        if(!several){
           ctx.lineTo(run.at(-1)[0],Y(0));ctx.lineTo(run[0][0],Y(0));ctx.closePath()
-          ctx.globalAlpha=.12;ctx.fillStyle=ink;ctx.fill();ctx.globalAlpha=1
+          ctx.globalAlpha=lane?.22:.12;ctx.fillStyle=ink;ctx.fill();ctx.globalAlpha=1
         }
       }
     }
@@ -115,12 +157,12 @@ function history(metric){
       ctx.fillStyle=style.getPropertyValue(color);ctx.fill()
       ctx.strokeStyle=style.getPropertyValue('--bubble-modal-bg');ctx.lineWidth=2;ctx.stroke()
     }
-    tip.replaceChildren(node('small',at(row[0])),...metric.series.map(([name,col])=>node('b',(metric.series.length>1?name+' ':'')+(row[col]==null?'—':metric.format(row[col])))))
+    tip.replaceChildren(node('small',at(row[0])),...metric.series.map(([name,col])=>node('b',(several?name+' ':'')+(row[col]==null?'—':metric.format(row[col])))))
     tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x-tip.offsetWidth/2))+'px'
   }
   canvas.onpointermove=e=>{
     if(!points.length)return
-    const box=canvas.getBoundingClientRect(), t=from+(e.clientX-box.left-pad.left)/(box.width-pad.left-pad.right)*(to-from)
+    const box=canvas.getBoundingClientRect(), t=from+(e.clientX-box.left-frame.left)/(box.width-frame.left-frame.right)*(to-from)
     hover=points.reduce((best,r,i)=>Math.abs(r[0]-t)<Math.abs(points[best][0]-t)?i:best,0)
     draw()
   }

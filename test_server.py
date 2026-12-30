@@ -27,7 +27,7 @@ from services.monitor import Linux, Monitor, top_processes
 from services.files import Files
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
-from services import terminal, units
+from services import fans, monitor, terminal, units
 
 
 class FakeCodex:
@@ -1040,6 +1040,176 @@ esac
                     raise ConnectionError
                 received += len(piece)
         self.assertLess(received, 64*1024**2)
+
+    def hwmon(self):
+        """A copy of the kernel's files for a Kraken cooler, a motherboard's fan chip and the CPU. Returns its chips, and the writes to them in order."""
+        root, writes = self.folder/'hwmon', []
+        chips = {'hwmon3': dict(name='coretemp', temp1_label='Package id 0', temp1_input=41000, temp2_label='Core 0', temp2_input=39000),
+                 'hwmon7': dict(name='x53', fan1_label='Pump speed', fan1_input=2409, pwm1=230, pwm1_enable=0, temp1_label='Coolant temp', temp1_input=21200),
+                 'hwmon8': dict(name='nct6798', fan1_input=900, pwm1=102, pwm1_enable=5, fan2_input=0, pwm2=153, pwm2_enable=5, fan7_input=700, pwm7=128, pwm7_enable=1)}
+        for folder, files in chips.items():
+            (root/folder).mkdir(parents=True)
+            for name, value in files.items():
+                (root/folder/name).write_text(f'{value}\n')
+        write = Path.write_text
+        def record(file, text, *args, **kwargs):
+            if file.parent.parent == root:
+                writes.append((file.name, text))
+            return write(file, text, *args, **kwargs)
+        patcher = patch.object(Path, 'write_text', record)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return root, writes
+
+    def fans(self, root, on=True):
+        switches = Switches(self.folder/'config')
+        switches.file.write_text(json.dumps({'fan-control': on}))
+        return fans.Fans(self.folder/'config', Events(), switches, fans.Hwmon(root))
+
+    def test_fans_read(self):
+        root, writes = self.hwmon()
+        found, temps = fans.Hwmon(root).read()
+        self.assertEqual(temps, {'CPU': 41, 'Coolant': 21})
+        self.assertEqual([(fan['id'], fan['kind'], fan['rpm'], fan['duty'], fan['mode'], fan['settable']) for fan in found], [
+            ('x53/1', 'pump', 2409, 90, 'own', True), ('nct6798/1', 'fan', 900, 40, 'automatic', True),
+            ('nct6798/2', 'fan', 0, 60, 'automatic', True), ('nct6798/7', 'fan', 700, 50, 'fixed', True)])
+        self.assertEqual(writes, [])
+        # Files that only an administrator may write, and chips whose modes aren't known.
+        with patch('services.fans.writable', return_value=False):
+            self.assertFalse(any(fan['settable'] for fan in fans.Hwmon(root).read()[0]))
+        (root/'hwmon8/name').write_text('it8792')
+        self.assertEqual({(fan['mode'], fan['settable']) for fan in fans.Hwmon(root).read()[0] if fan['chip'] == 'it8792'}, {(None, False)})
+        self.assertEqual(fans.Hwmon(self.folder/'none').read(), ([], {}))
+
+    def test_fans_set(self):
+        root, writes = self.hwmon()
+        service = self.fans(root)
+        # A pump is given its power before it goes manual, and a motherboard's fan goes through full power.
+        service.set({'id': 'x53/1', 'duty': 60})
+        self.assertEqual(writes, [('pwm1', '153'), ('pwm1_enable', '1')])
+        writes.clear()
+        service.set({'id': 'nct6798/1', 'duty': 30})
+        self.assertEqual(writes, [('pwm1_enable', '0'), ('pwm1_enable', '1'), ('pwm1', '76')])
+        writes.clear()
+        service.set({'id': 'nct6798/1', 'duty': 100})
+        service.set({'id': 'nct6798/7', 'duty': 80})
+        self.assertEqual(writes, [('pwm1', '255'), ('pwm7', '204')])
+        writes.clear()
+        # Each goes back to how it was, but a pump can only go back to full power.
+        for key in ('x53/1', 'nct6798/1', 'nct6798/7'):
+            service.set({'id': key, 'duty': None})
+        self.assertEqual(writes, [('pwm1_enable', '0'), ('pwm1_enable', '5'), ('pwm7_enable', '1'), ('pwm7', '128')])
+        writes.clear()
+        for data in ({'id': 'x53/1', 'duty': 59}, {'id': 'nct6798/1', 'duty': 29}, {'id': 'nct6798/1', 'duty': 101}, {'id': 'nct6798/1', 'duty': 50.0},
+                     {'id': 'nct6798/1', 'duty': True}, {'id': 'nct6798/1', 'duty': '50'}, {'id': 'nct6798/9', 'duty': 50}, {'id': '../../etc/1', 'duty': 50},
+                     {'id': ['x'], 'duty': 50}, {'duty': 50}, {'id': 'nct6798/1', 'duty': -1}):
+            with self.assertRaises(ValueError, msg=data):
+                service.set(data)
+        with patch('services.fans.writable', return_value=False), self.assertRaises(ValueError):
+            service.set({'id': 'nct6798/1', 'duty': 50})
+        self.assertEqual((writes, service.held), ([], {}))
+
+    def test_fans_safety(self):
+        root, writes = self.hwmon()
+        service = self.fans(root)
+        def hold():
+            service.set({'id': 'nct6798/1', 'duty': 40})
+            service.set({'id': 'x53/1', 'duty': 70})
+            writes.clear()
+        back = [('pwm1_enable', '5'), ('pwm1_enable', '0')]
+        def cpu(degrees):
+            (root/'hwmon3/temp1_input').write_text(str(degrees*1000))
+            writes.clear()
+        hold()
+        service.step()
+        self.assertEqual(writes, [])
+        # Heat, once it lasts.
+        cpu(90)
+        service.step()
+        self.assertEqual(writes, [])
+        service.step()
+        self.assertEqual((writes, service.held), (back, {}))
+        self.assertIn('90 °C', service.note)
+        with self.assertRaises(ValueError):
+            service.set({'id': 'nct6798/1', 'duty': 40})
+        cpu(50)
+        # No temperatures.
+        hold()
+        for name in ('hwmon3', 'hwmon7'):
+            (root/name/'temp1_label').rename(root/name/'away')
+        service.step()
+        service.step()
+        self.assertEqual((writes, service.held), (back, {}))
+        with self.assertRaises(ValueError):
+            service.set({'id': 'nct6798/1', 'duty': 40})
+        for name in ('hwmon3', 'hwmon7'):
+            (root/name/'away').rename(root/name/'temp1_label')
+        # The switch.
+        hold()
+        service.switches.file.write_text('{}')
+        service.step()
+        self.assertEqual((writes, service.held), (back, {}))
+        service.switches.file.write_text('{"fan-control":true}')
+        # A fan that stands still goes back alone.
+        hold()
+        (root/'hwmon8/fan1_input').write_text('0')
+        writes.clear()
+        for _ in range(fans.PATIENCE):
+            self.assertEqual(writes, [])
+            service.step()
+        self.assertEqual((writes, list(service.held)), (back[:1], ['x53/1']))
+        (root/'hwmon8/fan1_input').write_text('900')
+        # Readings that fail.
+        hold()
+        with patch.object(service.source, 'read', side_effect=RuntimeError), self.assertLogs():
+            service.step()
+        self.assertEqual((sorted(writes), service.held), (sorted(back), {}))
+        # One that can't be given back is tried again.
+        hold()
+        with patch.object(service.source, 'release', side_effect=OSError), self.assertLogs():
+            service.release()
+        self.assertEqual(len(service.held), 2)
+        service.step()
+        self.assertEqual((sorted(writes), service.held), (sorted(back), {}))
+        # Something else changed the mode, so it is no longer ours to give back.
+        hold()
+        (root/'hwmon8/pwm1_enable').write_text('5')
+        writes.clear()
+        service.step()
+        self.assertEqual((writes, list(service.held)), ([], ['x53/1']))
+
+    def test_fans_undone(self):
+        """Fans held by a run that ended are given back when it stops, and by the next one."""
+        root, writes = self.hwmon()
+        for finish in (lambda: self.fans(root), lambda: fans.undo(self.folder/'config')):
+            self.fans(root).set({'id': 'nct6798/1', 'duty': 40})
+            writes.clear()
+            with patch.object(fans.Hwmon.__init__, '__defaults__', (str(root),)):
+                finish()
+            self.assertEqual(writes, [('pwm1_enable', '5')])
+            self.assertEqual(json.loads((self.folder/'config/fans.json').read_text()), {})
+
+    def test_fans_served(self):
+        app = self.serve()
+        link = self.connect()
+        self.assertEqual(self.ask(link, '/api/fans/set', {'id':'x53/1', 'duty':80})[0], 403)
+        app.switches.file.write_text('{"fan-control":true}')
+        self.assertEqual(self.ask(link, '/api/fans/set', {'id':'x53/1', 'duty':80})[0], 200)
+        self.assertEqual(self.ask(link, '/api/fans/set', {'id':'x53/1', 'duty':10})[0], 400)
+        service = next(service for service in app.services if isinstance(service, fans.Fans))
+        with patch.object(app.events, 'watched', return_value=True):
+            service.step()
+        found = json.loads(app.events.latest['fans'][1])
+        # A connector with nothing on it is left out.
+        self.assertEqual([(fan['id'], fan['held'], fan['floor']) for fan in found['fans']], [('x53/1', True, 60), ('nct6798/1', False, 30), ('nct6798/2', False, 30)])
+        self.assertTrue(found['on'])
+        for names, status in (({'x53/1':'CPU pump'}, 200), ({'x':'y'*41}, 400), (['x'], 400)):
+            self.assertEqual(self.ask(link, '/api/settings', {'fanNames':names})[0], status)
+
+    def test_gpu_fan(self):
+        for fan, expected in (('39', 39), ('[N/A]', None)):
+            with patch('services.monitor.subprocess.check_output', return_value=f'NVIDIA GeForce RTX 3070, 3, 24, 512, 8192, {fan}\n'):
+                self.assertEqual(monitor.gpu_stats(), dict(name='RTX 3070', load=3, temp=24, used=512, total=8192, fan=expected))
 
     def test_switches(self):
         """A guarded route refuses until its switch is turned on in the file, and only true turns it on."""

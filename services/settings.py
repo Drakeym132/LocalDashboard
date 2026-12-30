@@ -23,11 +23,15 @@ def levels(value):
     return isinstance(value, dict) and all(type(v) is int and 0 <= v <= 100 for v in value.values())
 
 
+def names(value):
+    return isinstance(value, dict) and len(value) <= 100 and all(text(name) for name in value.values())
+
+
 # The page decides what a value means, and falls back to its defaults for one that it doesn't know.
 # Each launch has its own port, and browsers keep storage by port, so even what belongs to one window is kept here:
-# the open chat, folder and shell, which services are listed, and the charts' ranges.
+# the open chat, folder and shell, which services and processes are listed, and the charts' ranges.
 KEYS = dict(tiles=cards, glass=levels, place=text, scene=text, theme=text, hours=text, temp=text,
-            chat=text, range=text, activityRange=text, networkRange=text, folder=path, units=text, shell=number)
+            chat=text, range=text, activityRange=text, networkRange=text, folder=path, units=text, rank=text, fanNames=names, shell=number)
 
 
 class Settings:

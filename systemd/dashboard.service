@@ -6,6 +6,8 @@ Type=simple
 WorkingDirectory=%h/dashboard
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3 %h/dashboard/server.py
+# However the dashboard stops, no fan stays at a speed that it set.
+ExecStopPost=/usr/bin/python3 -m services.fans %h/.local/state/signallab-dashboard/config
 UMask=0077
 Restart=on-failure
 RestartSec=3

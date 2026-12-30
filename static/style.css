@@ -13,7 +13,10 @@
   --good:#0d6a49;--good-dot:#12a06f;--bad:#b3363d;--wait:#7a5a1c;
   --scene-ink:#241f3a;--scene-soft:#413a5c;
   --soft:#3d3e50;--trough:#1f1d3a14;--film:#fff;--film-shadow:0 0 0 .5px #141e3212,0 1px 2px #3e434e2e,0 3px 9px #3e434e1f;
-  --gap:20px;--inset:20px;--hero:192px
+  --gap:20px;--hero:192px;
+  /* Two lines hold every card together. Tiles, rows and buttons stand on the edge line, which is the card's corner radius less a
+     tile's, so that the corners run parallel. All text and row icons stand on the text line, one pad further in. */
+  --inset:14px;--pad:12px;--key:calc(var(--inset) + var(--pad))
 }
 .dark{
   color-scheme:dark;
@@ -39,7 +42,8 @@ i svg{width:1em;height:1em;stroke:currentColor;stroke-width:1.8;fill:none;stroke
 .bubble-button i{font-size:16px}
 .bubble-button.round{width:36px;height:36px;padding:0}
 .bubble-button.round i{font-size:18px}
-.reach,.server,.panel-heading,.metric .top,.network,.network>span,.suggestions,.actions,.actions span{display:flex;align-items:center}
+.reach,.server,.panel-heading,.note{display:flex;align-items:center}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* The Appearance card sets frost, from clear to solid, and tint, from neutral to the scene's color. The defaults are in glass.css. */
 :root{
@@ -61,7 +65,7 @@ i svg{width:1em;height:1em;stroke:currentColor;stroke-width:1.8;fill:none;stroke
   --menu-glass:linear-gradient(180deg,rgb(from var(--menu-fill) r g b/calc(var(--menu-frost) + var(--menu-lift))),rgb(from var(--menu-fill) r g b/calc(var(--menu-frost) + var(--menu-lift) - .08)))}
 .dark.night{--card-top:-.09;--card-bottom:-.17;--menu-lift:-.02}
 
-.value,.metric strong,.network>span,.charted .summary,.rankings b,.listing small,.uploads small,.unit-facts b,#content b{font-family:Digits,'Albert Sans',Inter,sans-serif;font-variant-numeric:tabular-nums}
+.value,.metric strong,.metric small,.rates,.pair b,.legend b,.averages td,.summary,.process b,.process small,.items small,.count,.well small,.uploads small,.unit-facts b,#content b{font-family:Digits,'Albert Sans',Inter,sans-serif;font-variant-numeric:tabular-nums}
 
 /* Clock and toolbar */
 /* Clearer glass than the panels, with a faint sheen. Light mode is milkier and has a wider blur. */
@@ -94,7 +98,7 @@ html.dark .hero .control{
 #date{margin:.32em 0 -.25em .08em;color:var(--scene-soft);font-size:.33em;font-weight:650;letter-spacing:-.005em;line-height:1.2}
 
 /* Appearance. Every control is a track of the same height, and a row is a name and what sets it. */
-.look .body{--track-height:clamp(34px,8.2cqh,38px);flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--inset) 20px 26px}
+.look .body{--track-height:clamp(34px,8.2cqh,38px);flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--inset) var(--inset) var(--key)}
 .general,.glass{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
 .choice{flex-shrink:0;display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;column-gap:14px;font-size:13px}
 .choice.slide{grid-template-columns:46px minmax(0,1fr) 84px}
@@ -211,7 +215,7 @@ html:not(.dark) .value.on{color:#064a35}
 .grid{reading-flow:grid-rows}
 /* A card's place on the grid. The slot glides and the glass card fills it: gliding the glass itself is slow to draw. */
 .slot{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);grid-column:var(--x)/span var(--w);grid-row:var(--y)/span var(--h);min-width:0;min-height:0}
-.panel{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:36px;color:var(--ink);container-type:size}
+.panel{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:36px;color:var(--ink);container:panel/size}
 .panel::before{height:130px}
 html .panel.control{background:var(--card-glass)}
 html:not(.dark) .panel.control{
@@ -238,90 +242,316 @@ html:not(.dark) .panel{
   --bubble-button-bg-hover:rgb(from var(--pill-fill) r g b/calc(var(--pill-frost)*.22 + var(--pill-tint)*.3 + .05));
   --bubble-button-bg-active:rgb(from var(--pill-fill) r g b/calc(var(--pill-frost)*.15 + var(--pill-tint)*.2))
 }
-.panel-heading{gap:11px;padding:0 var(--inset);height:68px;flex-shrink:0}
+
+/* ── The title bar ── */
+.panel-heading{gap:8px;padding:0 var(--inset);height:64px;flex-shrink:0}
 h2{font-size:17px;font-weight:670;letter-spacing:-.012em;margin-right:auto}
 h3{font-size:14px;font-weight:650;letter-spacing:-.005em}
-
-/* The server's name, uptime and connection, across from the title of System status */
-.server{flex-shrink:99;gap:14px;min-width:0;padding-right:6px;font-size:13px;color:var(--gray);white-space:nowrap}
-.server b{font-weight:610;color:var(--ink)}
-.host{overflow:hidden;text-overflow:ellipsis;color:var(--ink);margin-right:-5px}
-
-/* Metric tiles */
-.tiles{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(2,minmax(0,1fr)) auto;gap:14px;padding:0 var(--inset) var(--inset)}
-.metric{display:flex;flex-direction:column;min-width:0;padding:15px 16px;text-align:left}
-.cpu{--tone:var(--cpu)}.gpu{--tone:var(--gpu)}.memory{--tone:var(--memory)}.storage{--tone:var(--storage)}.network{--tone:var(--gray)}
-.metric .top{gap:9px}
-.metric b{font-size:14px;font-weight:650;margin-right:auto}
-.badge{width:32px;height:32px;font-size:18px;border-radius:999px;color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
-.metric strong{font-size:22px;font-weight:650;letter-spacing:-.02em}
-.metric small{font-size:12px;color:var(--gray);margin-top:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.metric canvas{flex:1;width:100%;height:0;min-height:26px;margin-top:6px;color:var(--tone)}
-.meter{height:9px;margin:auto 0;border-radius:9px;background:var(--track);overflow:hidden}
-.meter span{display:block;width:0;height:100%;border-radius:inherit;background:var(--tone);transition:width .4s}
-.network{grid-column:1/-1;flex-direction:row;gap:9px;padding:11px 16px}
-.network>span{gap:5px;font-size:13px;font-weight:570;white-space:nowrap;margin-left:8px}
-.network>span i{font-size:16px;color:var(--down)}
-.network>span:last-child i{color:var(--up)}
-
-/* Tile titles are menus. The select covers the title and stays invisible.
-   The title starts as far from the card's left edge as from its top, whatever the inset, so it sits evenly in the corner. */
-.pick{position:relative;display:flex;align-items:center;gap:7px;min-width:0;height:36px;margin:0 auto 0 calc(14px - var(--inset));padding:0 10px 0 12px;border-radius:999px}
+/* A card's title is a menu. The select covers the title and stays invisible. */
+.pick{position:relative;display:flex;align-items:center;gap:7px;min-width:0;height:36px;margin-right:auto;padding:0 10px 0 var(--pad);border-radius:999px}
 .pick:hover{background:var(--track)}
 .pick:has(select:focus-visible){outline:2px solid var(--bubble-focus-ring)}
 .pick h2{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick>i{font-size:15px;color:var(--gray)}
 .pick select{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;opacity:0;font:inherit;font-size:16px;cursor:pointer}
+.panel-heading .track{flex-shrink:0;height:32px;font-size:12.5px}
+/* Titles and options with a shorter form, which narrow cards show. */
+.brief{display:none}
 
-/* Charts that fill a tile */
-.charted .history{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 26px 16px}
-.charted .legend{margin-top:0}
-.charted .plot{flex:1;min-height:0;margin-top:8px}
+/* ── Cards by size ──
+   What a card shows depends on its own size in pixels, not on its number of columns, which are narrower in a small window.
+   Widths: tiny to 235px, small to 340, medium to 559, wide to 859, and full. Heights: short to 379px, medium to 539, and tall. */
+@container panel (max-width:340px){
+  .grid .pick{gap:4px;padding-right:4px}
+  .full:not(:only-child){display:none}.brief{display:inline}
+  .panel-heading .track button{padding:0 9px}
+}
+@container panel (max-width:235px){
+  .grid .panel-heading{height:56px;padding-top:4px}
+  .grid .pick h2{font-size:17px}
+  /* The title's menu has the controls instead. */
+  .grid .panel-heading>:is(.bubble-button,.track:not(.sides)),.grid .panel-heading .count{display:none}
+}
+
+/* ── System status ── */
+.server{flex-shrink:99;gap:12px;min-width:0;padding-right:var(--pad);font-size:13px;color:var(--gray);white-space:nowrap}
+.server b{font-weight:610;color:var(--ink)}
+.host{overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.tiles{flex:1;min-height:0;display:grid;grid-template:repeat(2,minmax(0,1fr)) 40px/repeat(2,minmax(0,1fr));gap:8px;padding:0 var(--inset) var(--inset)}
+.tiles .network{grid-column:1/-1}
+/* As the title bar narrows, the uptime and the server's name go first. */
+@container panel (max-width:559.9px){.host{display:none}}
+@container panel (max-width:420px){.up{display:none}}
+@container panel (max-width:235px){
+  .tiles{grid-template:repeat(4,minmax(0,1fr)) minmax(0,1.5fr)/minmax(0,1fr);gap:6px}
+  /* Only the dot, in its color. The word is still there for screen readers. */
+  .server{flex-shrink:0}
+  .reach{gap:0;font-size:0}
+}
+@container panel (min-width:560px) and (max-height:379.9px){.tiles{grid-template:minmax(0,1fr) 40px/repeat(4,minmax(0,1fr))}}
+@container panel (min-width:341px) and (min-height:540px){.tiles{grid-template-rows:repeat(2,minmax(0,1fr)) minmax(0,.55fr)}}
+@container panel (min-width:860px){
+  .tiles{grid-template:minmax(0,1fr)/repeat(5,minmax(0,1fr))}
+  .tiles .network{grid-column:auto}
+}
+/* Rates above, and capacities below. */
+@container panel (min-width:860px) and (min-height:540px){
+  .tiles{grid-template:repeat(2,minmax(0,1fr))/repeat(6,minmax(0,1fr))}
+  .tiles .metric{grid-column:span 2}
+  .tiles .network{order:-1}.tiles .cpu,.tiles .gpu{order:-2}
+  .tiles :is(.memory,.storage){grid-column:span 3}
+}
+
+/* A tile for one reading. It goes by its own size, so the same tile suits every card. */
+.metric{container:tile/size;min-width:0;min-height:0;padding:0;overflow:hidden;text-align:left}
+.cpu{--tone:var(--cpu)}.gpu{--tone:var(--gpu)}.memory{--tone:var(--memory)}.storage{--tone:var(--storage)}
+.face{position:absolute;inset:0;display:grid;grid-template:"name value" auto "more more" auto "graph graph" minmax(0,1fr) "behind behind" auto/minmax(0,1fr) auto;padding-top:11px}
+.face>*{min-width:0}
+.name{grid-area:name;padding-left:var(--pad);font-size:14px;line-height:24px;font-weight:650;white-space:nowrap}
+.metric strong{white-space:nowrap;grid-area:value;padding-right:var(--pad);font-size:20px;line-height:24px;font-weight:650;letter-spacing:-.02em}
+.metric small,.metric .summary{grid-area:more;padding:1px var(--pad) 0;font-size:12px;line-height:16px;color:var(--gray);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.graph{grid-area:graph;position:relative;min-height:0;margin-top:8px}
+.graph>canvas{position:absolute;inset:0;width:100%;height:100%}
+.level{display:none;position:absolute;inset:0 auto 0 0;background:var(--tone);opacity:.26}
+.behind{--named:0;display:none;grid-area:behind}
+.pair{display:flex;justify-content:space-between;gap:10px}
+.pair b{font-weight:600;white-space:nowrap}
+.cells{position:absolute;inset:0 var(--pad) var(--pad);display:grid;grid-template-columns:repeat(20,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:3px}
+.cells span{border-radius:3px;background:var(--track)}
+.cells .on{background:var(--tone)}
+.rates{grid-area:more;display:flex;flex-wrap:wrap;gap:0 14px;padding:3px var(--pad) 0;font-size:13px;font-weight:570;white-space:nowrap}
+.rates>span{display:flex;align-items:center;gap:5px}
+.rates i{font-size:15px;color:var(--down)}
+.rates>span+span i{color:var(--up)}
+@container tile (min-height:96px){.cells{grid-template-columns:repeat(10,minmax(0,1fr))}}
+/* Compact: the name, the reading and its picture. */
+@container tile (max-height:109.9px){
+  .face{padding-top:8px}
+  .metric small,.metric .summary{display:none}
+  .graph{margin-top:4px}
+  .cells{inset:2px var(--pad) 11px}
+}
+@container tile (max-width:130px){.metric strong{font-size:18px}}
+/* Room for a rate beside its name. */
+@container tile (max-width:175.9px){.lane strong.rate{font-size:15px;letter-spacing:-.01em}}
+/* A row, which is itself the gauge. */
+@container tile (max-height:56px){
+  .face{grid-template:"name value" 1fr/minmax(0,1fr) auto;align-items:center;padding:0}
+  .graph{display:none}
+  .level{display:block}
+  .metric strong{font-size:15px}
+  .rates{grid-area:value;padding:0 var(--pad) 0 0}
+}
+@container tile (min-width:176px) and (max-width:275px) and (max-height:56px){
+  .network .name{display:none}
+  .network .face{grid-template:"value" 1fr/1fr}
+  .rates{justify-content:space-between;padding-left:var(--pad)}
+}
+/* In a tiny card, network has the height of a row and a half. */
+@container tile (max-width:175.9px) and (max-height:84px){
+  .tiles .network .face{grid-template:"more" 1fr/1fr;align-items:center;padding:0}
+  .tiles .network :is(.name,.graph){display:none}
+  .rates{grid-area:more;flex-flow:column nowrap;gap:0;padding:0 var(--pad);line-height:1.45}
+  .rates>span{justify-content:space-between}
+}
+/* Large: the reading leads. */
+@container tile (min-width:200px) and (min-height:190px){
+  .face{grid-template:"name" auto "value" auto "more" auto "graph" minmax(0,1fr) "behind" auto/minmax(0,1fr)}
+  .metric strong{padding-left:var(--pad);font-size:34px;line-height:38px;letter-spacing:-.03em}
+  .rates{flex-direction:column;font-size:20px;line-height:27px;font-weight:650;letter-spacing:-.02em}
+  .rates i{font-size:18px}
+}
+/* With height left over, what is behind the reading. */
+@container tile (min-height:290px){
+  .behind{--named:1}
+  .behind:not(:empty){display:block;padding:8px var(--pad) 10px;font-size:13px;line-height:26px}
+  .behind .cut{color:var(--gray)}
+  .behind i{width:9px;height:9px;margin-right:8px;border-radius:3px;background:var(--tone)}
+  .graph{min-height:90px}
+  .cells{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .part-1{opacity:.7}.part-2{opacity:.48}.part-3{opacity:.3}
+}
+
+/* ── Activity and Network ── */
+.legend{display:flex;flex-wrap:wrap;gap:2px 18px;font-size:13px;color:var(--gray)}
+.legend>span{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.legend>span::before,.averages tr>[scope=row]::before{content:"";width:12px;height:3px;border-radius:3px;background:var(--tone)}
+.legend b{font-weight:650;color:var(--ink)}
+.legend:empty,.averages{display:none}
+.plot{position:relative;margin-top:14px}
+.plot canvas{display:block;width:100%;height:190px;border-radius:8px;touch-action:pan-y}
+.tip{position:absolute;top:-8px;z-index:1;display:flex;gap:9px;align-items:baseline;padding:5px 11px;border-radius:999px;background:var(--bubble-modal-bg);box-shadow:0 0 0 .5px var(--line),var(--bubble-lift);font-size:12px;white-space:nowrap;pointer-events:none}
+.charted .history{flex:1;min-height:0;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);padding:0 var(--key) var(--inset)}
+.charted .plot{min-height:0;margin:0}
 .charted .plot canvas{position:absolute;inset:0;height:100%}
-.charted .summary{display:flex;flex-wrap:wrap;gap:4px 18px;padding-top:10px;font-size:13px;color:var(--gray)}
+.charted .summary{font-size:13px;color:var(--gray)}
+/* The readings are in the key, so this only says when there are none yet. */
+.history>.summary:has(span){display:none}
+.lanes{display:none;flex:1;min-height:0;flex-direction:column;gap:8px;padding:0 var(--inset) var(--inset)}
+.lane{flex:1}
+.lane .plot{position:absolute;inset:0 var(--pad) 10px}
+@container panel (max-width:340px){
+  .charted .legend{flex-wrap:nowrap;gap:6px;justify-content:space-between;font-size:12px}
+  .legend>span{gap:4px}
+  .legend>span::before{width:6px}
+}
+@container panel (max-width:235px){
+  .charted .history{display:none}
+  .lanes{display:flex;gap:6px}
+  .lane .plot{inset:0}
+}
+/* Three lines on top of each other waste a tall card. */
+@container panel (min-height:540px){.charted .history{display:none}.lanes{display:flex}}
+@container panel (min-width:860px) and (max-height:539.9px){
+  .charted .history{grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(300px,max-content);gap:0 26px}
+  .charted .legend{display:none}
+  .averages{display:table;height:100%;border-collapse:collapse}
+  .averages :is(th,td){padding:0 0 0 12px;text-align:right;font-size:13px;font-weight:570;white-space:nowrap}
+  .averages tr:first-child>*{height:24px;font-size:12px;color:var(--gray)}
+  .averages tr>[scope=row]{padding:0;text-align:left;font-size:14px;font-weight:650}
+  .averages tr>[scope=row]::before{display:inline-block;margin-right:8px;vertical-align:middle}
+  .averages tr+tr>*{border-top:1px solid var(--line)}
+  .averages td:nth-child(2){font-size:18px;font-weight:650;letter-spacing:-.02em}
+}
 
-/* Top processes, by CPU and by memory */
-.rankings{flex:1;min-height:0;overflow:auto;display:grid;grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:var(--gap);padding:0 var(--inset) var(--inset)}
-.rankings>div{display:flex;flex-direction:column;min-height:0;container-type:inline-size}
-.rankings h3{margin:0 0 8px 16px;color:var(--gray);font-weight:750}
-.rankings .processes{flex:1;min-height:0;gap:6px;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(28px,64px)}
-.rankings p{display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:999px;font-size:14px}
-.rankings p:not(.bubble-tile){color:var(--gray)}
-.rankings small{font-size:12px;color:var(--gray)}
-.rankings b{font-weight:600;white-space:nowrap}
-@container(max-width:290px){.rankings small{display:none}}
+/* ── Top processes. The rows share the whole height, whatever it is. ── */
+.rankings{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);gap:8px;padding:0 var(--inset) var(--inset)}
+.ranking{min-width:0;min-height:0;display:flex;flex-direction:column}
+.ranking h3{display:none;padding:0 var(--pad);font-size:12px;line-height:28px;color:var(--gray)}
+.rankings:is([data-rank=cpu],:not([data-rank])) .ranking:last-child,.rankings[data-rank=memory] .ranking:first-child{display:none}
+.processes{display:flex;flex-direction:column;gap:6px}
+.ranking .processes{flex:1;min-height:0}
+.processes>p:not(.process){padding:0 var(--pad);font-size:14px;color:var(--gray)}
+.process{overflow:hidden}
+.ranking .process{flex:1;min-height:0;container:process/size}
+.process .level{display:block}
+.line{position:absolute;inset:0;display:flex;align-items:center;gap:10px;padding:0 var(--pad);font-size:14px}
+.who{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;color:var(--ink)}
+.process small{flex-shrink:0;font-size:12px;color:var(--gray);white-space:nowrap}
+.process b{font-weight:650;white-space:nowrap}
+@container process (max-width:240px){.process small{display:none}}
+@container process (min-height:48px){
+  .who{display:block;line-height:19px}
+  .who>*,.process small{display:block}
+  .process small{line-height:16px}
+  .process b{font-size:17px}
+}
+@container panel (min-width:341px){.rankings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container panel (max-width:340px) and (min-height:540px){.rankings{grid-template-rows:repeat(2,minmax(0,1fr))}}
+/* Room for both. */
+@container panel (min-width:341px) or (min-height:540px){
+  .ranking h3{display:block}
+  .rankings[data-rank] .ranking:nth-child(n){display:flex}
+  .ranked .panel-heading .track{display:none}
+}
 
-/* Files */
-.crumbs{display:flex;flex-shrink:0;overflow-x:auto;scrollbar-width:none;padding:0 var(--inset) 8px calc(var(--inset) - 4px);font-size:13px}
+/* ── Fans ── */
+.fan-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:0 var(--inset) var(--inset)}
+.fan-grid{flex:1;min-height:0;display:grid;grid-auto-rows:minmax(34px,1fr);gap:8px;overflow:auto;scrollbar-width:none;margin:0 calc(-1*var(--inset));padding:0 var(--inset)}
+.fan-grid>p{padding:8px var(--pad);font-size:14px;color:var(--gray)}
+.fan-note{flex-shrink:0;display:flex;align-items:center;gap:6px;margin:-4px 0 6px;padding:0 var(--inset) 0 var(--key);font-size:13px;color:var(--wait)}
+.fan-note span{flex:1;min-width:0}
+.fan-note .more{font-size:11px}
+.fan{--tone:var(--gpu)}
+/* The whole tile opens the details, except for its slider. */
+.cover{position:absolute;inset:0;border-radius:inherit;background:none}
+.cover:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.rpm{font-size:12px;font-weight:570;letter-spacing:0;color:var(--gray)}
+.stopped strong{color:var(--bad)}
+.tune{--track-height:32px;grid-area:behind;display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:8px;padding:8px 10px 10px}
+.face .tune{z-index:1}
+.metric .face:has(.tune:not([hidden])){pointer-events:none;z-index:1}
+.face .tune>*{pointer-events:auto}
+.tune .value{margin:0}
+.speed{--range:linear-gradient(90deg,color-mix(in srgb,var(--gpu) 45%,transparent) var(--at,0%),var(--trough) 0)}
+.temps{flex-shrink:0;min-height:40px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 14px;padding:6px var(--pad);border-radius:20px;font-size:13px;color:var(--gray)}
+.temps b{margin-left:6px;font-family:Digits,'Albert Sans',Inter,sans-serif;font-weight:650;color:var(--ink)}
+/* The slider shows the power too, so the cells go first. */
+@container tile (max-height:189.9px){.tunable .cells{inset:0 var(--pad);grid-template-columns:repeat(20,minmax(0,1fr))}}
+@container tile (max-height:131.9px){.tunable .graph{display:none}.tunable .face{align-content:space-between}}
+@container tile (max-height:109.9px){.tune{--track-height:26px;padding:0 10px 8px}}
+/* No room for the slider, which the details have too. */
+@container tile (max-height:67.9px){.face .tune{display:none}}
+@container tile (min-height:57px) and (max-height:67.9px){.tunable .graph{display:block}}
+/* A slider needs the width more than the button beside it, which the details have too. */
+@container tile (max-width:169.9px){.face .tune{grid-template-columns:minmax(0,1fr)}.face .tune .value{display:none}}
+/* The name before the unit. */
+@container tile (max-width:179.9px) and (min-height:57px){.rpm{display:none}}
+@container tile (max-width:130px){.fan strong{font-size:16px}.rpm{display:none}}
+@container panel (max-width:340px){.temps{flex-wrap:nowrap;gap:6px;font-size:12px}.temps b{margin-left:4px}}
+@container panel (max-width:235px){
+  .fan-body,.fan-grid{gap:6px}
+  .temps{flex-direction:column;align-items:stretch;gap:0;padding:7px var(--pad);line-height:1.4}
+  .temps span{display:flex;justify-content:space-between}
+}
+@container panel (max-width:235px) and (max-height:379.9px){
+  .temps{display:none}
+  .fan-note span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fan-grid{grid-auto-rows:minmax(30px,1fr)}
+}
+#content .tune{padding:0 0 12px;--track-height:38px;grid-template-columns:minmax(0,1fr) 76px}
+
+/* ── Lists, and what is chosen in them ──
+   Files and Services have a list, and a well for the file or log that is chosen. --well tells their scripts whether it fits. */
+.split{--well:0;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:0 var(--inset) var(--inset)}
+.items{flex:0 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:auto;scrollbar-width:none}
+.items p{padding:8px var(--pad);font-size:14px;color:var(--gray)}
+.items small{font-size:12px;color:var(--gray);white-space:nowrap}
+.items button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.well{display:none;flex:1;min-width:0;min-height:0;flex-direction:column;border-radius:22px;background:var(--trough);overflow:hidden}
+.well:empty{visibility:hidden}
+.well header{flex-shrink:0;display:flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 var(--pad);font-size:14px;font-weight:650}
+.well header .cut{flex:1}
+.well header .track{flex-shrink:0;height:32px;font-size:12.5px}
+.well>p,.inside p{padding:0 var(--pad) var(--pad);font-size:13px;color:var(--gray)}
+.inside{flex:1;min-height:0;overflow:auto}
+.inside pre{min-height:100%;margin:0;padding:0 var(--pad) var(--pad);overflow:visible;border-radius:0;background:none;font:12.5px/19px ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.inside pre:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.inside img{display:block;width:100%;height:100%;padding:0 var(--pad);object-fit:contain}
+.well footer{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 7px 7px var(--pad)}
+.well footer small{font-size:12px;color:var(--gray)}
+.well .bubble-button{text-decoration:none}
+
+/* ── Files ── */
+.crumbs{display:flex;flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;font-size:13px}
 .crumbs button{flex-shrink:0;padding:4px 8px;border-radius:999px;background:none;color:var(--gray);white-space:nowrap}
 .crumbs button+button::before{content:"/";margin:0 12px 0 -12px;opacity:.5}
 .crumbs button+button{margin-left:8px}
-.crumbs button:hover,.listing button:not(:disabled):hover{background:var(--track)}
+.crumbs button:hover{background:var(--track)}
 .crumbs button[aria-current]{color:var(--ink);font-weight:610}
-.crumbs button:focus-visible,.listing button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
-.readonly{flex-shrink:0;padding:0 calc(var(--inset) + 4px) 8px;font-size:12px;color:var(--gray)}
+.crumbs button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.files .pick{flex-shrink:0;margin-right:-6px}
+.count{margin-right:auto;font-size:13px;color:var(--gray);white-space:nowrap}
+.readonly{flex-shrink:0;padding:0 var(--key) 8px;font-size:12px;color:var(--gray)}
 .readonly button{padding:0;background:none;color:var(--accent);font-weight:610}
 .readonly button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:2px;border-radius:4px}
-.listing{flex:1;min-height:0;overflow:auto;margin-bottom:14px;padding:0 calc(var(--inset) - 8px)}
-.listing>div{display:flex;align-items:center}
-.listing button:not(.more){display:grid;grid-template-columns:auto minmax(0,1fr) auto 92px;align-items:center;gap:12px;width:100%;padding:8px 12px;border-radius:12px;background:none;text-align:left;font-size:14px}
-.listing i{font-size:18px;color:var(--gray)}
-.listing .folder i{color:var(--accent)}
-.listing span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.listing small{font-size:12px;color:var(--gray);text-align:right;white-space:nowrap}
-.listing .other{opacity:.5}
-.listing p{padding:10px 12px;font-size:14px;color:var(--gray)}
-.listing .more,.uploads .more{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:999px;background:none}
-
-.uploads{flex-shrink:0;max-height:40%;overflow:auto;padding:0 calc(var(--inset) - 8px);font-size:13px}
-.uploads div{display:flex;align-items:center;gap:10px;margin-bottom:6px;padding-left:12px;border-radius:12px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 24%,transparent) calc(var(--done,0)*100%),var(--track) 0)}
+.folders{flex-shrink:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.items .pair{position:relative;align-items:center;gap:0;min-width:0}
+.items .folder{flex:1;min-width:0;height:44px;display:grid;grid-template:"icon name" auto/auto minmax(0,1fr);align-items:center;gap:0 10px;padding:0 var(--pad);text-align:left;font-size:14px}
+.folder i{grid-area:icon;font-size:18px;color:var(--accent)}
+.folder .cut{grid-area:name}
+.folder .changed{display:none;grid-area:changed}
+.items :is(.file,.other){flex:1;min-width:0;height:40px;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:var(--pad);padding:0 var(--pad);border-radius:12px;background:none;text-align:left;font-size:14px}
+.file:hover,.items [aria-current]{background:var(--track)}
+/* The list reaches into the margins, so that they don't cut off its tiles' shadows, and a long one fades out there. */
+.files .items{margin:0 calc(-1*var(--inset)) calc(-1*var(--inset));padding:0 var(--inset) var(--inset)}
+.files .split:not(.few) .items{-webkit-mask:linear-gradient(#000 calc(100% - 26px),#0000);mask:linear-gradient(#000 calc(100% - 26px),#0000)}
+.file i,.other i{font-size:18px;color:var(--gray)}
+.other{opacity:.5}
+:is(.file,.other) .changed{display:none;min-width:76px;text-align:right}
+.more{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:999px;background:none}
+.more:hover{background:var(--track)}
+.more svg{width:1em;height:1em;stroke:currentColor;stroke-width:3;fill:none;stroke-linecap:round}
+.folder+.more{position:absolute;right:5px;top:5px;z-index:1}
+.items .folder:has(+.more){padding-right:42px}
+.uploads{flex-shrink:0;max-height:40%;overflow:auto;padding:0 var(--inset);font-size:13px}
+.uploads div{display:flex;align-items:center;gap:10px;margin-bottom:6px;padding-left:var(--pad);border-radius:12px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 24%,transparent) calc(var(--done,0)*100%),var(--track) 0)}
 .uploads span{flex:1;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .uploads small{font-size:12px;color:var(--gray)}
 .uploads .failed{background:var(--track)}
 .uploads .failed small{color:var(--bad)}
 .uploads .more{font-size:13px}
-.uploads svg{width:1em;height:1em;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
-.listing .more svg{width:1em;height:1em;stroke:currentColor;stroke-width:3;fill:none;stroke-linecap:round}
+.uploads .more svg{stroke-width:2}
 .files.dropping{outline:2px solid var(--bubble-focus-ring);outline-offset:3px}
 .manage{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
 .manage:first-child{margin-top:0;border-top:0;padding-top:4px}
@@ -329,16 +559,187 @@ h3{font-size:14px;font-weight:650;letter-spacing:-.005em}
 .manage input:focus-visible{outline:2px solid var(--bubble-focus-ring)}
 .manage button:disabled{opacity:.5}
 .manage button[data-sure],#content .problem{color:var(--bad)}
-@container(max-width:420px){.listing button:not(.more){grid-template-columns:auto minmax(0,1fr) auto}.listing small:last-child{display:none}}
-dialog:has(.preview){width:min(860px,94vw)}
-#modal-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.preview pre{max-height:44vh;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.preview pre:focus-visible{outline:2px solid var(--bubble-focus-ring)}
-.preview img{display:block;max-width:100%;max-height:48vh;margin:0 auto 14px;border-radius:14px}
-.download{margin-top:12px;text-decoration:none}
+/* A few items share the height of the card. */
+.few .items{flex:1}
+.few .folders{flex:1 1 0;grid-auto-rows:minmax(40px,1fr);max-height:132px}
+.few .pair{align-items:stretch}
+.few .folder{height:auto}
+.few :is(.file,.other){height:48px}
+.few .file+.more{align-self:center}
+@container panel (min-width:236px){
+  /* Folders open up into tiles. */
+  .few .folder{grid-template:"icon" 1fr "name" auto "changed" auto/minmax(0,1fr);padding:var(--pad)}
+  .few .folder i{align-self:start;justify-self:start;font-size:22px}
+  .few .folder .changed{display:block;line-height:16px}
+  .few .folder:has(+.more){padding-right:var(--pad)}
+}
+@container panel (max-width:479.9px){.count{display:none}.crumbs{margin-right:auto}}
+/* The path is beside the title where it fits, and otherwise on a line of its own once it leads somewhere. */
+@container panel (max-width:340px){
+  .crumbs{display:none}
+  .files .pick{margin-right:auto}
+  .files.deep .panel-heading{flex-wrap:wrap;height:auto;padding-top:14px;padding-bottom:6px;gap:4px 8px}
+  .deep .crumbs{display:flex;order:1;flex:1 0 100%;padding-left:4px}
+  .files .panel-heading .bubble-button:not(.round){display:none}
+}
+@container panel (max-width:235px){
+  .folders{grid-template-columns:minmax(0,1fr);gap:6px}
+  .items .folder{height:40px}
+  .few .folders{max-height:118px}
+  .items .folder{height:auto;min-height:40px}
+  .items :is(.file,.other){grid-template-columns:18px minmax(0,1fr)}
+  .items .size{display:none}
+}
+@container panel (min-width:480px){:is(.file,.other){grid-template-columns:18px minmax(0,1fr) auto auto!important}:is(.file,.other) .changed{display:block}}
+@container panel (min-width:236px) and (min-height:380px){
+  .few{--well:1}
+  .few.chosen .items{flex:none;max-height:60%}
+  .few.chosen .folders{flex:none;grid-auto-rows:92px;max-height:none}
+  .few.chosen .well{display:flex}
+}
+@container panel (min-width:560px){
+  .split{--well:1;flex-direction:row;gap:var(--inset)}
+  .split .items,.few.chosen .items{flex:1 1 0;max-height:none}
+  .chosen .well{display:flex}
+  .few .folders,.few.chosen .folders{flex:1 1 0;grid-auto-rows:minmax(40px,1fr);grid-template-columns:minmax(0,1fr);max-height:264px}
+}
+@container panel (min-width:560px) and (max-height:379.9px){.few .folders,.few.chosen .folders{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container panel (min-width:560px) and (max-width:739.9px){.chosen .file,.chosen .other{grid-template-columns:18px minmax(0,1fr) auto!important}.chosen :is(.file,.other) .changed{display:none}}
+@container panel (min-width:860px){
+  .split .items,.few.chosen .items{flex:1.5 1 0}
+  .folders{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .few .folders,.few.chosen .folders{grid-template-columns:repeat(2,minmax(0,1fr));max-height:200px}
+}
 
-/* A wide, short System status card lays its metrics in one row. */
-@container(min-width:720px) and (max-height:450px){.system .tiles{grid-template-columns:repeat(4,1fr);grid-template-rows:minmax(0,1fr) auto}}
+/* ── Services ── */
+.units-card .split{--well:0}
+.side{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.filter{flex-shrink:0;height:36px;padding:0 var(--pad);border:0;border-radius:999px;background:var(--track);color:var(--ink);font:inherit;font-size:14px;outline:none}
+.filter::placeholder{color:var(--gray);opacity:1}
+.filter:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.units-card .items{flex:1;gap:0}
+.unit{flex:1 0 36px;max-height:56px;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:0 var(--pad);padding:0 var(--pad);border-radius:12px;background:none;text-align:left;font-size:14px}
+.unit:hover{background:var(--track)}
+.dot{justify-self:center;width:8px;height:8px;border-radius:50%;background:var(--gray)}
+.good .dot{background:var(--good-dot)}.bad .dot{background:var(--bad)}.warn .dot{background:var(--wait)}
+.unit.off{color:var(--gray)}
+.unit .about{display:none;line-height:16px}
+.unit.bad .state,.unit-facts .bad b{color:var(--bad)}
+.unit-facts .good b{color:var(--good)}
+.unit-facts{display:flex;flex-wrap:wrap;flex-shrink:0;gap:2px 16px;padding:0 var(--pad) 8px;font-size:12px;line-height:18px;color:var(--gray)}
+.unit-facts:empty{display:none}
+.unit-facts b{margin-left:5px;font-weight:600;color:var(--ink)}
+.well .back{width:32px;height:32px;margin-left:-6px}
+.well .back i{font-size:16px}
+/* With no room for both, the log takes the place of the list. */
+.reading .side{display:none}
+.reading .well{display:flex}
+.log{flex:1;min-height:0;overflow:auto;padding:0 var(--pad) var(--pad);font:12.5px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:0;overflow-anchor:none}
+.log:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px;border-radius:0 0 22px 22px}
+.log div{display:flex;gap:14px}
+.log time{flex-shrink:0;min-width:11ch;text-align:right;color:var(--gray)}
+.log span{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.log .bad span{color:var(--bad)}.log .warn span{color:var(--wait)}.log .quiet span,.log p{color:var(--gray)}
+.log h3{margin:10px 0 4px;font-size:12px;font-weight:750;color:var(--gray)}
+.log h3:first-child{margin-top:0}
+.log .earlier{display:block;margin-bottom:6px;padding:7px 14px;font-family:'Albert Sans',Inter,sans-serif}
+@container panel (max-width:235px){
+  /* Of the states, only a failure keeps its word, under the name. The rest have their dots. */
+  .unit{gap:0 8px}
+  .unit .state{display:none}
+  .unit.bad{align-content:center}
+  .unit.bad .dot{grid-row:1/3}
+  .unit.bad .state{display:block;grid-area:2/2}
+}
+@container panel (max-width:299px){
+  .log div{flex-direction:column;gap:0}
+  .log time{text-align:left}
+}
+@container panel (max-height:539.9px){.unit-facts{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 30px),#0000);mask:linear-gradient(90deg,#000 calc(100% - 30px),#0000)}}
+@container panel (min-width:236px) and (min-height:380px){
+  .unit{flex-basis:52px}
+  .unit .about:not(:empty){display:block}
+}
+/* Below the list, which takes up to half. */
+@container panel (min-width:236px) and (min-height:380px){
+  .units-card .split{--well:1}
+  .units-card .chosen .side{display:flex;flex:0 1 auto;max-height:50%}
+  .units-card .chosen .well{display:flex}
+  .units-card .chosen .unit{flex:none;height:48px}
+  .units-card .back{display:none}
+}
+@container panel (min-width:560px){
+  .units-card .split{--well:1}
+  .units-card .chosen .side{display:flex;flex:1 1 0;max-height:none}
+  .units-card .chosen .well{display:flex;flex:1.4 1 0}
+  .units-card .chosen .unit{flex:1 0 36px;height:auto}
+  .units-card .back{display:none}
+}
+
+/* ── Chat ── */
+.panes{flex:1;min-height:0;display:flex}
+.earlier{flex-direction:column;min-width:0;min-height:0;padding:0 var(--inset)}
+.panes>.earlier{display:none}
+.earlier h3{flex-shrink:0;width:100%;padding:0 var(--pad);font-size:12px;line-height:28px;color:var(--gray)}
+.panes>.earlier button{flex-shrink:0;display:flex;align-items:center;gap:var(--pad);width:100%;height:36px;padding:0 var(--pad);border-radius:12px;background:none;text-align:left;font-size:14px}
+.panes>.earlier button:is(:hover,[aria-current]){background:var(--track)}
+.earlier button:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.earlier .cut{flex:1}
+.earlier small{font-size:12px;color:var(--gray);white-space:nowrap}
+.talk{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.start{display:none;flex:1;min-height:0;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 var(--inset) 8px}
+.blank .start{display:flex}
+.start h3{padding:0 var(--pad) 6px;font-size:23px;line-height:28px;letter-spacing:-.018em}
+.suggestions{display:flex;flex-direction:column;gap:8px}
+.suggestions button{display:flex;align-items:center;gap:var(--pad);height:44px;padding:0 var(--pad);font-size:14px;white-space:nowrap}
+.suggestions i{font-size:18px;color:var(--accent)}
+.composer{flex-shrink:0;display:grid;grid-template:"text text" auto "note send" 36px/minmax(0,1fr) 36px;align-items:center;gap:6px;margin:0 var(--inset) var(--inset);padding:11px 7px 7px var(--pad)}
+.composer:focus-within{outline:2px solid var(--bubble-focus-ring);outline-offset:1px}
+textarea{display:block;width:100%;padding:0;resize:none;min-height:22px;max-height:100px;font-size:15px;line-height:22px;outline:none;border:0;background:none}
+textarea::placeholder{color:var(--gray);opacity:1}
+.composer textarea{grid-area:text}
+.note{grid-area:note;gap:6px;font-size:12px;color:var(--gray)}
+.note i{font-size:15px}
+.send{grid-area:send;align-self:end}
+.chat .send:disabled{opacity:.38}
+.chat .thread{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;overflow-wrap:anywhere;padding:12px var(--key) 6px;line-height:1.62;font-size:14px;-webkit-mask:linear-gradient(#0000,#000 14px);mask:linear-gradient(#0000,#000 14px)}
+/* A short chat stands right above the message box. */
+.chat .thread>:first-child{margin-top:auto}
+.chat .thread article{flex-shrink:0;max-width:68ch;font-weight:450;white-space:pre-wrap;margin-bottom:16px}
+.chat .thread .user{padding:9px 14px;background:var(--accent-tint);margin-left:auto;margin-right:calc(-1*var(--pad));max-width:88%;width:fit-content}
+.assistant::before{content:"Codex";font-weight:700;display:block;margin-bottom:2px;color:var(--accent)}
+pre,code{font-weight:400}
+code{font-size:.93em;background:var(--track);padding:2px 5px;border-radius:6px}
+pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-size:13px}
+.chat .error{padding:0 var(--key) 8px;font-size:13px;color:var(--bad)}
+.wait{font-size:13px;color:var(--gray);animation:pulse 1.2s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.5}}
+/* The message box is one line, with the shield before the message. */
+@container panel (max-height:379.9px){
+  .start h3{display:none}
+  .composer{grid-template:"note text send" minmax(36px,auto)/auto minmax(0,1fr) 36px;gap:8px;padding-top:7px}
+  .note span{display:none}
+  .note i{font-size:18px}
+}
+@container panel (max-width:235px){
+  .start h3,.note,.suggestions i{display:none}
+  .composer{grid-template:"text send" minmax(36px,auto)/minmax(0,1fr) 36px;gap:8px;padding-top:7px}
+  .composer textarea{font-size:14px}
+  .suggestions button{height:40px;font-size:13px}
+  .chat .thread{font-size:13px;line-height:1.5}
+}
+/* With height to spare, a new chat offers the latest ones: as many as fit whole, since the rest wrap out of sight. */
+@container panel (min-width:236px) and (max-width:739.9px) and (min-height:420px){
+  .panes.blank{flex-direction:column}
+  .panes.blank>.earlier:not([hidden]){display:flex;flex:1 1 0;flex-wrap:wrap;align-content:flex-start;column-gap:40px;overflow:hidden}
+  .blank>.earlier:not([hidden])+.talk{flex:none}
+  .blank>.earlier:not([hidden])+.talk .start{padding-top:18px}
+}
+@container panel (min-width:560px){.suggestions{flex-direction:row}.suggestions button{flex:1}}
+@container panel (min-width:740px) and (min-height:380px){
+  .panes>.earlier{display:flex;flex:none;width:264px;margin-bottom:var(--inset);padding-right:var(--pad);overflow:auto;scrollbar-width:none;border-right:1px solid var(--line)}
+  .has-earlier .panel-heading [data-ref=history]{display:none}
+}
 
 /* Resizing and moving cards. The grips lie along a card's right and bottom edges. */
 .grid .panel-heading{cursor:grab;user-select:none;-webkit-user-select:none}
@@ -347,8 +748,8 @@ dialog:has(.preview){width:min(860px,94vw)}
 .grip-x{top:30px;bottom:30px;right:0;width:12px;cursor:ew-resize}
 .grip-y{left:30px;right:30px;bottom:0;height:12px;cursor:ns-resize}
 .grip-xy{right:0;bottom:0;width:30px;height:30px;cursor:nwse-resize}
-/* A corner mark shows where to pull. */
-.grip-xy::after{content:"";position:absolute;right:11px;bottom:11px;width:9px;height:9px;border:solid var(--gray);border-width:0 2px 2px 0;border-radius:0 0 5px;opacity:0;transition:opacity .15s}
+/* A corner mark shows where to pull: part of an arc that follows the card's corner, in the margin beside what the card holds. */
+.grip-xy::after{content:"";position:absolute;right:5px;bottom:5px;width:31px;height:31px;border:solid var(--gray);border-width:0 2px 2px 0;border-radius:0 0 31px;-webkit-mask:conic-gradient(from 120deg at 0 0,#000 30deg,#0000 0);mask:conic-gradient(from 120deg at 0 0,#000 30deg,#0000 0);opacity:0;transition:opacity .15s}
 .panel:hover .grip-xy::after,.sizing .grip-xy::after{opacity:.55}
 .grip-x::after,.grip-y::after{content:"";position:absolute;left:50%;top:50%;translate:-50% -50%;border-radius:999px;background:var(--gray);opacity:0;transition:opacity .15s}
 .grip-x::after{width:4px;height:34px}
@@ -362,66 +763,24 @@ dialog:has(.preview){width:min(860px,94vw)}
 /* The slot that the card will snap into. */
 .ghost{position:relative;z-index:1;grid-column:var(--x)/span var(--w);grid-row:var(--y)/span var(--h);min-width:0;min-height:0;box-sizing:border-box;border:2px dashed var(--bubble-focus-ring);border-radius:36px;background:color-mix(in srgb,var(--gray) 12%,transparent);pointer-events:none}
 
-/* Chat */
-.chat .empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0}
-.emblem{width:80px;filter:drop-shadow(0 7px 12px #5531cb33)}
-.chat .empty h3{font-size:23px;letter-spacing:-.018em}
-.suggestions{justify-content:center;gap:12px;margin-top:8px}
-.suggestions i{color:var(--accent)}
-form{margin:0 var(--inset) var(--inset);padding:15px 14px 12px 19px}
-form:focus-within{outline:2px solid var(--bubble-focus-ring);outline-offset:1px}
-textarea{display:block;width:100%;padding:0;resize:none;min-height:34px;max-height:100px;font-size:15px;line-height:1.5;outline:none;border:0;background:none}
-textarea::placeholder{color:var(--gray);opacity:1}
-.actions{margin-top:4px;justify-content:space-between}
-.actions span{gap:6px;font-size:12px;color:var(--gray)}
-.actions span i{font-size:15px}
-.chat .send:disabled{opacity:.38}
-.chat .thread{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;padding:12px 26px 6px;line-height:1.62;font-size:14px}
-.chat .thread article{font-weight:450;white-space:pre-wrap;margin-bottom:20px}
-.chat .thread .user{padding:10px 16px;background:var(--accent-tint);margin-left:auto;max-width:88%;width:fit-content}
-.assistant::before{content:"Codex";font-weight:700;display:block;margin-bottom:5px;color:var(--accent)}
-pre,code{font-weight:400}
-code{font-size:.93em;background:var(--track);padding:2px 5px;border-radius:6px}
-pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-size:13px}
-.chat .error{color:var(--bad)}
-.chat .error{padding:9px 26px;font-size:13px}
-.wait{font-size:13px;color:var(--gray);animation:pulse 1.2s ease-in-out infinite alternate}
-@keyframes pulse{to{opacity:.5}}
-
-/* Services */
-.filter{flex-shrink:0;margin:0 var(--inset) 10px;padding:8px 14px;border:0;border-radius:999px;background:var(--track);color:var(--ink);font:inherit;font-size:14px;outline:none}
-.filter:focus-visible{outline:2px solid var(--bubble-focus-ring)}
-.units-card .units button{grid-template-columns:auto minmax(0,1fr) minmax(0,1.4fr) 76px}
-.units-card .units small:nth-of-type(1){overflow:hidden;text-overflow:ellipsis;text-align:left}
-.units-card .units{container-type:inline-size}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--gray)}
-.good .dot{background:var(--good-dot)}.bad .dot{background:var(--bad)}.warn .dot{background:var(--wait)}
-.units .off{opacity:.62}
-.units .bad small:last-child,.unit-facts .bad b{color:var(--bad)}
-.unit-facts .good b{color:var(--good)}
-.unit-facts{display:flex;flex-wrap:wrap;flex-shrink:0;gap:4px 18px;padding:0 calc(var(--inset) + 4px) 10px;font-size:13px;color:var(--gray)}
-.unit-facts b{margin-left:6px;font-weight:600;color:var(--ink)}
-.log{flex:1;min-height:0;overflow:auto;margin:0 var(--inset) var(--inset);padding:10px 14px;border-radius:14px;background:var(--track);font:12.5px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:0;overflow-anchor:none}
-.log:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:1px}
-.log div{display:flex;gap:14px}
-.log time{flex-shrink:0;min-width:11ch;text-align:right;color:var(--gray)}
-.log span{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.log .bad span{color:var(--bad)}.log .warn span{color:var(--wait)}.log .quiet span,.log p{color:var(--gray)}
-.log h3{margin:10px 0 4px;font-size:12px;font-weight:750;color:var(--gray)}
-.log .earlier{margin-bottom:6px;padding:7px 14px;font-family:'Albert Sans',Inter,sans-serif}
-@container(max-width:520px){.units-card .units button{grid-template-columns:auto minmax(0,1fr) auto}.units-card .units small:nth-of-type(1){display:none}.units-card .units small:last-child{display:block}}
-
 /* Terminal. xterm.js measures its own letters, so none of the page's type settings may reach them. */
-.shell .screen{flex:1;min-height:0;margin:0 var(--inset) var(--inset);border-radius:14px;background:#12141d;overflow:hidden}
+.shell .screen{flex:1;min-height:0;margin:0 var(--inset) var(--inset);border-radius:22px;background:#12141d;overflow:hidden}
 .shell .screen:focus-within{outline:2px solid var(--bubble-focus-ring);outline-offset:1px}
 /* The padding is here because the fit addon allows only for this element's own. */
-.shell .xterm{height:100%;padding:12px 6px 12px 14px;letter-spacing:0}
+.shell .xterm{height:100%;padding:12px 6px 12px var(--pad);letter-spacing:0}
 .shell .xterm .xterm-viewport{background:none}
 .shell textarea{min-height:0}
 .shell .panel-heading .pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .notice-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0;padding:0 var(--inset) 12px;font-size:13px}
 .notice-bar span{margin-right:auto}
 .notice-bar .bubble-button{padding:8px 14px}
+
+dialog:has(.preview){width:min(860px,94vw)}
+#modal-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview pre{max-height:44vh;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.preview pre:focus-visible{outline:2px solid var(--bubble-focus-ring)}
+.preview img{display:block;max-width:100%;max-height:48vh;margin:0 auto 14px;border-radius:14px}
+.download{margin-top:12px;text-decoration:none}
 
 /* Dialogs */
 dialog{color:var(--ink);border:0;padding:0;width:min(520px,94vw);max-height:86vh}
@@ -443,167 +802,18 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 .pills .control:disabled{opacity:.4;cursor:default}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
 .pills .control{height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:550}
-/* The server's name is the first to go when System status gets narrow, then the word uptime. */
-@container(max-width:500px){.host{display:none}}
-@container(max-width:400px){.up>span{display:none}}
-@container(max-width:345px){.up{display:none}}
-/* A card a third of the row wide. */
-@container(max-width:440px){.panel-heading .pills{gap:5px;flex-wrap:nowrap}.panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}}
-/* The narrowest cards, so that their titles, buttons and figures fit. */
-@container(max-width:400px){
-  .panel-heading{gap:7px}
-  .pick{gap:5px;padding-right:6px}
-  .pick h2{font-size:18px}
-  .charted .summary{font-size:12px}
-  .suggestions{gap:8px}
-  .suggestions .bubble-button{padding:10px 12px;font-size:12px}
-  .metric .top{gap:6px}
-  .metric strong{font-size:18px}
-  .badge{width:28px;height:28px;font-size:16px}
-  .server{gap:10px;font-size:12px}
-}
-@container(max-width:345px){
-  .pick h2{font-size:17px}
-  .pick{gap:3px;padding-right:4px}
-  .chat .panel-heading .bubble-button:not(.round) i{display:none}
-  .charted .summary{font-size:11px;letter-spacing:-.015em}
-  .suggestions{flex-direction:column}
-  .metric{padding:13px}
-  .metric .badge{display:none}
-  .network>span{margin-left:3px}
-}
-/* A phone's cards have narrower margins, so their tiles have room for the badges at this width. */
-@media(min-width:861px){@container(max-width:385px){
-  .metric{padding:13px}
-  .metric .badge{display:none}
-  .network>span{margin-left:3px}
-}}
-.legend{display:flex;gap:16px;margin-top:16px;font-size:12px;color:var(--gray)}
-.legend:empty{display:none}
-.legend i{width:14px;height:3px;border-radius:3px;margin-right:6px;vertical-align:middle}
-.plot{position:relative;margin-top:14px}
-.plot canvas{display:block;width:100%;height:190px;border-radius:8px;touch-action:pan-y}
-.tip{position:absolute;top:-8px;display:flex;gap:9px;align-items:baseline;padding:5px 11px;border-radius:999px;background:var(--bubble-modal-bg);box-shadow:0 0 0 .5px var(--line),var(--bubble-lift);font-size:12px;white-space:nowrap;pointer-events:none}
-#content .summary{flex-wrap:wrap;justify-content:flex-start;gap:4px 18px;font-size:13px;padding:8px 0 10px}
-.facts{border-top:1px solid var(--line);padding-top:5px}
-#content>h3{margin:12px 0}
-.processes{display:grid;gap:10px}
-#content .processes .bubble-tile{padding:10px 16px;border-radius:999px;justify-content:flex-start}
-.processes span{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.processes small{white-space:nowrap}
-.processes b{margin-left:auto}
-[hidden]{display:none!important}
-
-@media(max-width:1050px){
-  :root{--inset:16px;--gap:16px}
-  main{width:95%}
-  .tiles{gap:11px}
-  .metric{padding:13px}
-  .suggestions{gap:9px}
-  .suggestions .bubble-button{font-size:12px;padding:10px 13px}
-}
-@media(max-width:860px){
-  main{width:min(94%,650px)}
-  .grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
-  .slot{grid-column:1/-1;grid-row:auto}
-  .panel{height:380px}
-  .grip,.ghost{display:none}
-  .system{height:440px}
-  .chat{height:540px}
-  .shell{height:480px}
-  .look{height:360px}
-}
-@media(max-width:540px){
-  :root{--inset:12px;--hero:118px}
-  .hero{height:auto;min-height:var(--hero);padding:14px 0 18px;grid-template:"when menu" 1fr/minmax(0,1fr) auto}
-  /* Level with the time, which leaves the date the whole width. */
-  .menubar{align-self:start;gap:8px}
-  .tool{width:48px;height:48px;font-size:23px}
-  .when{font-size:clamp(46px,15.5vw,81px)}
-  .panel{border-radius:30px}
-  .panel-heading{height:60px}
-  .panel-heading .pills{gap:5px;flex-wrap:nowrap}
-  .panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}
-  .pick{gap:5px;padding:0 6px 0 8px}
-  .pick h2{font-size:18px}
-  .look .body{padding-left:22px}
-  .rankings{gap:12px}
-  .rankings p{padding:0 12px;font-size:13px}
-  .system{height:410px}
-  .metric strong{font-size:18px}
-  .metric .top{gap:6px}
-  .charted .summary{font-size:12px}
-  .badge{width:28px;height:28px;font-size:16px}
-  .chat{height:500px}
-  .suggestions{flex-direction:column}
-  textarea{font-size:16px}
-  #content{padding:2px 18px 20px}
-}
-@media(min-width:861px) and (max-height:780px){
-  :root{--hero:166px}
-  main{padding:0 0 14px}
-  .hero{padding:20px 0}
-  .when{font-size:clamp(60px,11.3vh,85px)}
-  .grid{--unit:clamp(117px,calc((100vh - var(--hero) - 14px - 4*var(--gap))/5),173px)}
-  .panel-heading{height:58px}
-  .tiles{gap:10px}
-  .metric{padding:11px 14px}
-  .network{padding:8px 14px}
-  .emblem{width:60px}
-  .chat .empty{gap:7px}
-  .chat .empty h3{font-size:20px}
-}
-@media(min-width:541px) and (max-width:960px){:root{--hero:152px}}
-/* Cards a quarter of the row wide or less. What doesn't fit beside the title goes on a line below it. */
-@container(max-width:299px){
-  .grid .panel-heading{flex-wrap:wrap;height:auto;gap:8px 7px;padding-top:14px;padding-bottom:10px}
-  .grid .pick{max-width:calc(100% + var(--inset) - 14px)}
-  .system .panel-heading{flex-wrap:nowrap}
-  .charted .history{padding:0 var(--inset) var(--inset)}
-  .charted .summary:has(span){display:none}
-  .legend{gap:12px}
-  /* One list above the other, scrolling together. */
-  .rankings{display:block}
-  .rankings>div+div{margin-top:14px}
-  .rankings .processes{grid-auto-rows:30px}
-  .rankings h3{margin-left:12px}
-  .rankings p{padding:0 12px;font-size:13px}
-  .network b{display:none}
-  .network{justify-content:space-between}
-  .network>span{margin:0}
+/* ── Terminal and Appearance in narrow cards ── */
+@container panel (max-width:440px){.panel-heading .pills{gap:5px;flex-wrap:nowrap}.panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}}
+@container panel (max-width:299px){
+  .grid :is(.look,.shell) .panel-heading{flex-wrap:wrap;height:auto;padding-top:14px;padding-bottom:10px}
   .general .track button{padding:0 4px}
-  .chat .panel-heading .bubble-button:not(.round){padding:10px 11px;font-size:12px}
-  .chat .emblem{display:none}
-  .chat .empty{padding:0 var(--inset)}
-  .chat .empty h3{font-size:17px;text-align:center}
-  .chat .thread{padding:4px var(--inset) 6px}
-  .log div{flex-direction:column;gap:0}
-  .log time{text-align:left}
 }
-@container(max-width:299px) and (max-height:400px){.chat .suggestions{display:none}}
-/* Down to a sixth of the row. */
-@container(max-width:235px){
-  .grid .pick h2{font-size:16px}
-  .grid .panel-heading .pills,.grid .panel-heading>.track,.grid .unit-tools{flex:1 1 100%;min-width:0}
+@container panel (max-width:235px){
+  .grid .panel-heading .pills,.grid .panel-heading>.sides{flex:1 1 100%;min-width:0}
   .panel-heading .pills{gap:4px}
   .grid .panel-heading .pills .control{flex:1 1 auto;padding:0 5px;font-size:11.5px}
-  /* System status is a list of names and figures. */
-  .system .tiles{grid-template:repeat(4,minmax(0,1fr)) minmax(0,1.5fr)/minmax(0,1fr);gap:7px}
-  .system .metric{flex-direction:row;align-items:center;padding:0 14px;border-radius:999px}
-  .metric .top{flex:1;min-width:0}
-  .metric b{font-size:13px}
-  .metric strong{font-size:15px}
-  .metric small,.metric canvas,.metric .meter{display:none}
-  .system .network{flex-direction:column;align-items:stretch;justify-content:center;gap:0;border-radius:18px}
-  .network>span{justify-content:space-between;font-size:12px;line-height:1.3}
-  .network>span i{font-size:13px}
-  /* Only the dot, in its color. The word is still there for screen readers. */
-  .server{flex-shrink:0}
-  .reach{gap:0;font-size:0}
-  .chat .suggestions{display:none}
-  .chat form{padding:12px 10px 10px 14px}
-  .actions span{white-space:nowrap}
-  .look .body{padding:0 14px 16px;overflow-y:auto;scrollbar-width:none}
+  .grid .shell .panel-heading>.bubble-button{display:inline-flex}
+  .look .body{padding:0 var(--inset) var(--inset);overflow-y:auto;scrollbar-width:none}
   .look .theme .track{flex-wrap:wrap;height:auto;border-radius:20px}
   .look .theme .track button{flex:1 1 40%;height:26px}
   .look .units .track:first-child{flex:1 1 auto}
@@ -612,8 +822,54 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .general .tracks{gap:6px}
   .general .track{font-size:11.5px}
   .general .track button{padding:0 3px}
-  .listing button:not(.more){gap:8px;padding:8px}
-  .listing small{display:none}
 }
-@container(max-width:235px) and (max-height:280px){.chat .empty h3{display:none}}
-@media(prefers-reduced-motion:reduce){.wait{animation:none}.meter span,.grip::after,.track button,.value{transition:none}}
+
+/* ── History in the dialog ── */
+#content .track{width:fit-content;height:32px;font-size:12.5px}
+#content .legend{margin-top:16px;font-size:12px}
+#content .summary{flex-wrap:wrap;justify-content:flex-start;gap:4px 18px;font-size:13px;padding:8px 0 10px}
+.facts{border-top:1px solid var(--line);padding-top:5px}
+#content>h3{margin:12px 0}
+#content .processes{gap:10px}
+#content .process{height:42px;flex-shrink:0;padding:0}
+[hidden]{display:none!important}
+
+@media(max-width:1050px){
+  :root{--gap:16px}
+  main{width:95%}
+}
+@media(max-width:860px){
+  main{width:min(94%,650px)}
+  .grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
+  .slot{grid-column:1/-1;grid-row:auto}
+  .panel{height:400px}
+  .grip,.ghost{display:none}
+  .system{height:440px}
+  .chat{height:540px}
+  .units-card{height:460px}
+  .shell{height:480px}
+  .look{height:360px}
+}
+@media(max-width:540px){
+  :root{--hero:118px}
+  .hero{height:auto;min-height:var(--hero);padding:14px 0 18px;grid-template:"when menu" 1fr/minmax(0,1fr) auto}
+  /* Level with the time, which leaves the date the whole width. */
+  .menubar{align-self:start;gap:8px}
+  .tool{width:48px;height:48px;font-size:23px}
+  .when{font-size:clamp(46px,15.5vw,81px)}
+  .chat{height:500px}
+  textarea,.composer textarea,.filter{font-size:16px}
+  #content{padding:2px 18px 20px}
+}
+/* Phones zoom in on smaller text, and fingers need taller rows. */
+@media(pointer:coarse){.items :is(.file,.other),.panes>.earlier button{height:44px}.unit{flex-basis:44px}}
+@media(min-width:861px) and (max-height:780px){
+  :root{--hero:166px}
+  main{padding:0 0 14px}
+  .hero{padding:20px 0}
+  .when{font-size:clamp(60px,11.3vh,85px)}
+  .grid{--unit:clamp(117px,calc((100vh - var(--hero) - 14px - 4*var(--gap))/5),173px)}
+  .panel-heading{height:60px}
+}
+@media(min-width:541px) and (max-width:960px){:root{--hero:152px}}
+@media(prefers-reduced-motion:reduce){.wait{animation:none}.grip::after,.track button,.value{transition:none}}

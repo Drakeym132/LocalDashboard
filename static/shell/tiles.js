@@ -3,7 +3,7 @@
 // beside it stays empty until another card fits there. As it grows, its neighbours make way for it.
 // A card's title is a menu that changes its app, resizes, moves or removes the card, and the + button above the cards adds one.
 // While the title has the focus, Shift and an arrow key resize the card, and Alt and an arrow key move it.
-import {$,icon,node} from '/shell/ui.js'
+import {$,icon,node,worded} from '/shell/ui.js'
 import {emit,on} from '/shell/hub.js'
 import {apps,launch} from '/shell/apps.js'
 import {modal} from '/shell/modal.js'
@@ -16,6 +16,8 @@ const COLUMNS=12, NARROWEST=2, SHORTEST=2, TALLEST=6, MOST=24
 const STREAMS=3
 const WIDTHS={2:'Sixth of the row',3:'Quarter of the row',4:'Third of the row',6:'Half of the row',8:'Two thirds of the row',9:'Three quarters of the row',12:'Full row'}
 const HEIGHTS={2:'Short',3:'Medium',4:'Tall',6:'Tallest'}
+// Up to this width in pixels, a card's controls are in its title's menu. The same as in style.css.
+const TINY=235
 const USUAL=[{app:'system',w:5,h:3},{app:'chat',w:7,h:3},{app:'activity',w:12,h:2}]
 const grid=document.querySelector('.grid')
 // On a small screen the cards stack in one column, so there is nothing to resize.
@@ -88,6 +90,10 @@ const limits=()=>({columns:COLUMNS,least:least(),shortest:SHORTEST,tallest:TALLE
 // What an app may keep for its card, such as the folder it shows. An app's first card keeps it as a setting of its own, so
 // that it is still there if the card is removed and added again. Any further card has a view, which goes when the card does.
 const memory=id=>({
+  menu(groups){
+    open[id].extras=groups
+    menu(open[id].select,cardOf(id))
+  },
   recall(key){const view=cardOf(id)?.view;return view?view[key]:settings[key]},
   keep(changes){
     const card=cardOf(id)
@@ -145,7 +151,9 @@ function menu(select,card){
   // The mark is on the size that shows, which in a narrow window may be wider than the saved one.
   const spot=spotOf(card)
   const sizes=(axis,names)=>Object.entries(names).map(([n,name])=>[':'+axis+n,name+(spot?.[axis]===+n?' ✓':'')])
+  const extras=open[card.id].panel.clientWidth<=TINY?Object.entries(open[card.id].extras||{}):[]
   select.replaceChildren(
+    ...extras.map(([label,items],i)=>group(label,items.map(([text,,chosen],j)=>[':extra '+i+' '+j,text+(chosen?' ✓':'')]))),
     group('Show',Object.values(apps).map(app=>[app.id,app.title,app.id!==card.app&&!room(app,card)])),
     ...small.matches?[]:[group('Width',sizes('w',WIDTHS).filter(([value])=>+value.slice(2)>=least())),group('Height',sizes('h',HEIGHTS))],
     group('Card',[...Object.keys(apps[card.app].actions||{}).map(name=>[':do '+name,name]),[':earlier','Move earlier',layout.length<2],[':later','Move later',layout.length<2],[':remove','Remove this card',layout.length<2]]))
@@ -153,6 +161,11 @@ function menu(select,card){
 }
 function choose(id,value){
   const card=cardOf(id)
+  if(value.startsWith(':extra ')){
+    const [i,j]=value.split(' ').slice(1), [,act]=Object.values(open[id].extras)[i][j]
+    menu(open[id].select,card)
+    return act()
+  }
   let next=card
   if(value===':remove'){
     layout=layout.filter(other=>other!==card)
@@ -196,6 +209,8 @@ function frame(id){
   select.setAttribute('aria-label',app.title+' card')
   select.title='Change, resize, move or remove this card. With the keyboard, Shift and an arrow key resize it, and Option or Alt and an arrow key move it.'
   select.onchange=()=>choose(id,select.value)
+  // The card may have become tiny or grown since the menu was made.
+  pick.onpointerenter=select.onfocus=()=>{const card=cardOf(id);if(card)menu(select,card)}
   select.onkeydown=e=>{
     const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key], card=cardOf(id)
     if(!step||e.shiftKey===e.altKey||e.ctrlKey||e.metaKey)return
@@ -203,7 +218,9 @@ function frame(id){
     if(e.altKey)move(card,step[0]+step[1])
     else if(!small.matches)nudge(card,step[0]?'x':'y',step[0]+step[1])
   }
-  pick.append(node('h2',app.title),arrow,select)
+  const title=node('h2','')
+  title.append(...worded(app.brief?[app.title,app.brief]:app.title))
+  pick.append(title,arrow,select)
   heading.append(pick)
   panel.append(heading,status)
   // Dragging the title bar moves the card to the place of whichever card it is dragged over, or after the card before a gap.

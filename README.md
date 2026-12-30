@@ -32,17 +32,19 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 | `static/apps/files/` | Files |
 | `static/apps/terminal/` | Terminal |
 | `static/apps/units/` | Services |
+| `static/apps/fans/` | Fans |
 | `static/apps/look/` | Appearance |
 | `static/vendor/` | xterm.js 6.0.0 and its fit addon 0.11.0, which draw the terminal. Copied unchanged from npm, apart from file names |
 | `server.py` | Request handling, and the list of services |
-| `services/` | One file per service: readings, chat, settings, files, sign-in, switches, the terminal, systemd's services and the event stream |
+| `services/` | One file per service: readings, chat, settings, files, sign-in, switches, the terminal, systemd's services, fans and the event stream |
+| `systemd/` | The dashboard's service, and the script that allows it to set fan speeds |
 | `preview.py` | The same server on a local port, with sample readings and no Codex |
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
 | `systemd/dashboard.service` | Linux user service definition |
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. The Appearance card has a slider that shows any time of day, and its Live button returns to the current time. It also switches between the lake and the desert, sets light or dark apart from the scene, chooses the time format and temperature unit, and sets the frost and tint of the glass: pick the cards, tiles, buttons or toolbar by its sample, then move the two sliders. Beside each slider is its value, which takes it back to the default once it has moved. A small card shows these in two parts, General and Glass, and a wide or tall one shows both together. When you run `preview.py`, the card's title menu has an item that saves the current glass to `static/glass.css`, so you can commit and deploy it.
 
-The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be any width from a sixth of the row to all of it (a quarter in a window narrower than 1250 pixels), so up to six fit side by side. It keeps the size you give it, and space beside it stays empty until another card fits there. When a card grows in a full row, the cards beside it get narrower to make room. Drag a card by its title bar onto another card, or into an empty space in a row, to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Files, Terminal, Services or Appearance), to pick a common size, or to move or remove it. With the title focused, Shift and an arrow key resize the card, and Option (Alt) and an arrow key move it. The + button above the cards, across from the date, adds a card. The same card can be on the page more than once, each showing its own folder, chat, shell or time range, but Terminal and Services cards are limited to three together. If there is a gap with more cards below, the first card that fits moves up into it. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be any width from a sixth of the row to all of it (a quarter in a window narrower than 1250 pixels), so up to six fit side by side. It keeps the size you give it, and space beside it stays empty until another card fits there. What a card shows depends on its size: a small one has the readings, and a larger one adds charts, details, and what is chosen in a list. In the narrowest cards, buttons such as Refresh and New chat are in the title's menu. When a card grows in a full row, the cards beside it get narrower to make room. Drag a card by its title bar onto another card, or into an empty space in a row, to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Fans, Files, Terminal, Services or Appearance), to pick a common size, or to move or remove it. With the title focused, Shift and an arrow key resize the card, and Option (Alt) and an arrow key move it. The + button above the cards, across from the date, adds a card. The same card can be on the page more than once, each showing its own folder, chat, shell or time range, but Terminal and Services cards are limited to three together. If there is a gap with more cards below, the first card that fits moves up into it. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
@@ -62,7 +64,7 @@ scp -r static/desert user@host:dashboard/static/
 
 To adjust the glass, set the knobs described in `bubble-glass.css` from `style.css` instead of editing the copy.
 
-Each card runs an app. An app is a module that exports `{id, title, icon, className, size, mount(root, ctx)}`. `mount` fills `root`, and can return a function that stops the app when its card closes. `ctx.heading` is the card's title bar, and listeners added with `ctx.on` end with the app. `size` is a new card's width in columns and height in rows. An app can be open in several cards, so it uses `ctx.keep` and `ctx.recall` to remember what each one shows. To add one, put it in a folder under `static/apps/` and list it in `static/shell/apps.js`. The server serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` file under `static/`, so a new file needs no change to `server.py`.
+Each card runs an app. An app is a module that exports `{id, title, brief, icon, className, size, mount(root, ctx)}`. `brief` is a shorter title for narrow cards. `mount` fills `root`, and can return a function that stops the app when its card closes. `ctx.heading` is the card's title bar, and listeners added with `ctx.on` end with the app. `size` is a new card's width in columns and height in rows. An app can be open in several cards, so it uses `ctx.keep` and `ctx.recall` to remember what each one shows. A tiny card has no room for buttons beside its title, so the app also gives them to `ctx.menu`, and the title's menu has them there. To add one, put it in a folder under `static/apps/` and list it in `static/shell/apps.js`. The server serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` file under `static/`, so a new file needs no change to `server.py`.
 
 An app hears from the server with `watch(topic, fn)` from `shell/stream.js`, which calls `fn` with the topic's current value and each new one, over one connection for the whole page. On the server, a service is a class in `services/` with a `routes` dict, listed in `App` in `server.py`. `services/__init__.py` describes what it can do. The preview runs the same services, so a new one appears there too.
 
@@ -136,7 +138,7 @@ If the connection drops, close the page and open `SignalLab.command` again rathe
 
 ### Files
 
-The Files card shows your home folder on the server and all that is in it. Select a file to see its text or image, or to download it. Hidden files and folders, whose names start with a dot, are left out because they often hold keys and passwords. Neither they nor anything outside the folder can be reached through a link.
+The Files card shows your home folder on the server and all that is in it. Select a file to see its text or image, or to download it. A card with the room shows the file beside or below the list, starting with the newest one that is likely to have a preview, and a smaller card opens it in a dialog. Hidden files and folders, whose names start with a dot, are left out because they often hold keys and passwords. Neither they nor anything outside the folder can be reached through a link.
 
 To show another folder, change `root` in `~/.local/state/signallab-dashboard/config/files.json` on the server. Set `hidden` to `true` to include hidden files. Changes take effect at once. In the preview, the card shows a few sample files.
 
@@ -152,9 +154,29 @@ mv ~/.local/share/Trash/files/report.txt ~/report.txt && rm ~/.local/share/Trash
 
 ### Services
 
-The Services card lists the server's services, with the ones that failed first. Yours are those of your own account, such as the dashboard, and System has the rest. Select one to see how it is doing and follow its log, or only the warnings and errors in it. Show earlier goes further back.
+The Services card lists the server's services, with the ones that failed first. Yours are those of your own account, such as the dashboard, and System has the rest. Select one to see how it is doing and follow its log, or only the warnings and errors in it. A card with the room shows the log beside or below the list, starting with a service that failed, or else the first one that is running. Show earlier goes further back.
 
 The card only looks, so it needs no switch. It doesn't show the commands or environments of services, since those can hold passwords, but it can't tell when a program writes a password in its log. A command given to `systemd-run` ends up in the log too, since systemd writes it there. System logs need your account to be in the `adm` or `systemd-journal` group. In the preview, the services are samples.
+
+### Fans
+
+The Fans card shows how fast each fan turns, how much power it gets, and the temperatures of the CPU, the coolant and the graphics card. Connectors with no fan on them are left out. Select a fan for its details and to give it a name.
+
+Reading needs no setup, but Ubuntu doesn't load the driver for the fans on most motherboards by itself, and only an administrator can set speeds. To do both, run this once on the server, from `~/dashboard`:
+
+```bash
+sudo sh systemd/allow-fans.sh
+```
+
+It lists the fans it found. It works for motherboards with a Nuvoton NCT6775 or later chip, as on many ASUS boards, and for NZXT Kraken coolers. After it, any program that runs as you can set fan speeds, not only the dashboard. `sudo sh systemd/allow-fans.sh --undo` takes it back.
+
+Then set the `fan-control` switch to `true`, and each fan gets a slider. The button beside it gives the fan back to its automatic speed. These rules keep the machine cool:
+
+- A fan goes no lower than 30%, and a pump no lower than 60%.
+- All fans go back when the CPU reaches 90 °C or the coolant 50 °C, when no temperature can be read, or when the switch is turned off. A fan that stops turning goes back too.
+- A speed lasts only while the dashboard runs. The service gives the fans back when it stops, however it stops, so a restart or a deploy ends them. Linux also stops the service once you are signed in nowhere on the server, unless you have run `loginctl enable-linger`.
+
+A Kraken pump can't be told to go back to its own setting, so giving it back means full speed. It takes up its own setting again once the server has been powered off. NVIDIA lets only an administrator set a graphics card's fan, so that one can only be looked at. In the preview, the fans are samples, and the switch in the preview's own `state/` folder shows their sliders.
 
 ### Terminal
 
@@ -168,7 +190,7 @@ With the switch on, whoever holds your sign-in can do all that you can on the se
 
 ### Switches
 
-Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal` and `process-control`. `process-control` isn't used yet. Set one to `true` and refresh the page. The dashboard itself can't change them, though a shell opened in it can.
+Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal`, `fan-control` and `process-control`. `process-control` isn't used yet. Set one to `true` and refresh the page. The dashboard itself can't change them, though a shell opened in it can.
 
 ## Privacy
 

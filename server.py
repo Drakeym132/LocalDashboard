@@ -14,6 +14,7 @@ from pathlib import Path
 from services.auth import Auth
 from services.chat import Chat
 from services.events import Events
+from services.fans import Fans
 from services.files import Files
 from services.monitor import Linux, Monitor
 from services.settings import Settings
@@ -87,7 +88,7 @@ class App:
 
     Every route needs the session from signing in. One that could change the server also goes through switches.guard.
     """
-    def __init__(self, state, launch, source, chat=Chat, extra=(), files=None, units=None):
+    def __init__(self, state, launch, source, chat=Chat, extra=(), files=None, units=None, fans=None):
         state.mkdir(parents=True, exist_ok=True)
         self.auth = Auth(launch)
         self.switches = Switches(state/'config')
@@ -96,7 +97,8 @@ class App:
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
         self.services = [self.auth, events, self.monitor, chat(state, events), Settings(state/'config', events),
-                         self.switches, self.files, Terminal(self.switches, self.auth), Units(events, units or Systemd()), *extra]
+                         self.switches, self.files, Terminal(self.switches, self.auth), Units(events, units or Systemd()),
+                         Fans(state/'config', events, self.switches, fans), *extra]
         self.routes = [(re.compile(route), action) for service in self.services for route, action in service.routes.items()]
         # Only paths under /api/ are looked up here, and all of them need a session.
         if not all(re.match('(GET|POST) /api/', route.pattern) for route, _ in self.routes):

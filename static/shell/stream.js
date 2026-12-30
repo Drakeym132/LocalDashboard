@@ -18,7 +18,6 @@ export function watch(topic,fn){
     watchers[topic]?.delete(fn)
     if(watchers[topic]?.size)return
     delete watchers[topic]
-    delete latest[topic]
     update()
   }
 }
@@ -28,6 +27,8 @@ function update(){
   queued=true
   setTimeout(()=>{
     queued=false
+    // Not until now, since a card that opens as the last one watching a topic closes gets its value from here.
+    for(const topic of Object.keys(latest))if(!watchers[topic])delete latest[topic]
     if((document.hidden?'':Object.keys(watchers).sort().join())!==topics)connect()
   },0)
 }

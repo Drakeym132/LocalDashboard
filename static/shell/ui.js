@@ -1,4 +1,6 @@
 // Small pieces of interface shared by the shell and the apps.
+import {live} from '/shell/live.js'
+
 export const $ = id => document.getElementById(id)
 const paths = {
   cpu:'M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
@@ -6,6 +8,7 @@ const paths = {
   memory:'M2 6h20v10h-20zM6 10v2m4-2v2m4-2v2m4-2v2M5 16v3m4-3v3m6-3v3m4-3v3',
   disk:'M2 14l3-9h14l3 9v5H2zM2 14h20M6 16.5h.2m3 0h.2',
   network:'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 19h.1',
+  fan:'M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 10C9.5 7 10 3 13.5 3S18 7.5 13.7 11M13.7 13c3.8-.7 7 1.7 5.3 4.8s-6.7 1.5-6.6-3.8M10.3 13C9 16.7 5.3 18.2 3.5 15.2S6 9.7 10.3 11',
   activity:'M2 12h5l3-9 4 18 3-9h5',
   pulse:'M12 21 3.5 12a5.7 5.7 0 0 1 8.5-7 5.7 5.7 0 0 1 8.5 7ZM5 13h4l2-4 2 6 2-3h5',
   layers:'M2 7 12 2l10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5',
@@ -23,7 +26,7 @@ const paths = {
   upload:'M12 16V5M7 10l5-5 5 5M4 20h16',
   more:'M5 12h.1M12 12h.1M19 12h.1',
   plus:'M12 4v16M4 12h16', up:'M12 20V4m-7 7 7-7 7 7', down:'M12 4v16m-7-7 7 7 7-7',
-  chevron:'M6 9l6 6 6-6',
+  chevron:'M6 9l6 6 6-6', back:'M15 6l-6 6 6 6',
   close:'M5 5l14 14M5 19 19 5', stop:'M6 6h12v12H6z'
 }
 export function icon(el, name) {
@@ -46,9 +49,11 @@ export function build(root, markup) {
   icons(root)
   return name=>root.querySelector('[data-ref="'+name+'"]')
 }
+// Words with a shorter form for narrow cards: spans of which style.css shows one. text can also be plain.
+export const worded=text=>Array.isArray(text)?[node('span',text[0],'full'),node('span',text[1],'brief')]:[node('span',text)]
 // Buttons of which one is chosen. choose(key) is called when that is another, and show(key) on the group marks one as chosen.
-// They are separate pills of glass unless cls names another style for the group.
-export function pills(label,options,value,choose,cls='pills'){
+// An option's text can be [text, short text], and narrow cards show the short one. The group is one track unless cls names another style.
+export function pills(label,options,value,choose,cls='track'){
   const group=node('div','',cls)
   group.setAttribute('role','group')
   group.setAttribute('aria-label',label)
@@ -59,7 +64,8 @@ export function pills(label,options,value,choose,cls='pills'){
     }
   }
   for(const [key,text] of Object.entries(options)){
-    const btn=node('button',text,cls==='pills'?'control':'')
+    const btn=node('button','')
+    btn.append(...worded(text))
     btn.dataset.key=key
     btn.onclick=()=>{select(key);choose(key)}
     group.append(btn)
@@ -67,6 +73,14 @@ export function pills(label,options,value,choose,cls='pills'){
   select(value)
   group.show=select
   return group
+}
+// A day in few words, in the server's time zone: Today, Yesterday, Dec 28, or with the year if it is another.
+export function since(time){
+  const now=Date.now()+live.offset, day=(ms,extra)=>new Date(ms).toLocaleDateString('en-US',{timeZone:live.stats?.zone,month:'short',day:'numeric',...extra})
+  const full=ms=>day(ms,{year:'numeric'}), then=time*1000
+  if(full(then)===full(now))return 'Today'
+  if(full(then)===full(now-864e5))return 'Yesterday'
+  return full(then).slice(-4)===full(now).slice(-4)?day(then):full(then)
 }
 export function fact(name,value){
   const row=node('p',name)

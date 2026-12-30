@@ -39,11 +39,13 @@ def temperature():
 def gpu_stats():
     try:
         result = subprocess.check_output(
-            ['nvidia-smi', '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total',
+            ['nvidia-smi', '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,fan.speed',
              '--format=csv,noheader,nounits'], text=True, timeout=2, stderr=subprocess.DEVNULL)
-        name, load, temp, used, total = result.splitlines()[0].split(', ')
+        name, load, temp, used, total, fan = result.splitlines()[0].split(', ')
         return dict(name=name.removeprefix('NVIDIA GeForce '), load=float(load),
-                    temp=round(float(temp)), used=int(used), total=int(total))
+                    temp=round(float(temp)), used=int(used), total=int(total),
+                    # Some have no fan, or don't say.
+                    fan=int(fan) if fan.isdecimal() else None)
     except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         return None
 
@@ -131,7 +133,7 @@ class Monitor:
         gpu, ram = reading['gpu'], reading['ram']
         self.hour.append([round(reading['sample']), reading['cpu'], gpu['load'] if gpu else None,
                           round(100*ram[0]/ram[1], 3), *(reading['rates'] or (None, None))])
-        self.latest = dict(reading, history=[row[1:4] for row in list(self.hour)[-60:]])
+        self.latest = dict(reading, history=[row[1:] for row in list(self.hour)[-60:]])
         self.events.publish('status', self.latest)
 
     def run(self):

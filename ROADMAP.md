@@ -16,7 +16,7 @@ Before building a large change to how the interface looks or behaves, describe i
 
 - `static/shell/` is the shell: startup, the card grid, the scene, settings, the dialog and shared helpers.
 - `static/apps/` holds one folder per app. Today: `monitor` (System status, Activity, Network, Top processes) and `chat`.
-- An app is a module that exports `{id, title, icon, className, size, mount(root, ctx)}` and is listed in `static/shell/apps.js`.
+- An app is a module that exports `{id, title, brief, icon, className, size, mount(root, ctx)}` and is listed in `static/shell/apps.js`.
 - `server.py` serves any `.html`, `.js`, `.css`, `.woff2` or `.jpg` under `static/` through `asset()`, which rejects any path that could leave the folder.
 
 ### Phase 2: modular cards (done, on `main`)
@@ -37,7 +37,7 @@ Before building a large change to how the interface looks or behaves, describe i
 
 - **Sign-in.** `mac/SignalLab.command` picks a random port and runs `launch.py` on the server, which starts a launch (`services/auth.py`) and prints a token that works once. `/signin.html#token` trades it at `/api/session` for a session. The page keeps that in `localStorage` and sends it as an `Authorization` header.
 - **Closed by default.** Every path under `/api/` needs the session, and `App` refuses a route anywhere else. Files in `static/` are open, because browsers can't send a header for a script, so nothing private may go there. `test_sign_in_required` tries every service's routes, unless the path has a group.
-- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal` and `process-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. The Files and Terminal services use one each.
+- **Switches.** `config/switches.json` in the state folder holds `file-writes`, `terminal`, `process-control` and `fan-control`, all off. Wrap a route in `switches.guard(name, function)` and it answers 403 while its switch is off. An app with `needs: name` is not offered then. The Files and Terminal services use one each.
 - **Deploying it.** Deploy the server and use the new launcher together. The old launcher can't sign in.
 
 A first version used a cookie, a fixed port and a 30-day session. A review took it over in three ways, so keep these as they are:
@@ -80,13 +80,24 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **Log.** A page asks for the newest 200 entries, then follows with a stream that starts after the last one it has. The stream is a `journalctl --follow` that ends with the connection. After a break it picks up at the same place, so nothing is missing or repeated.
 - **Left out.** Starting, stopping and restarting, which would go behind `process-control`. Timers, sockets and searching in logs.
 
+### Fans card (done, on `main`)
+
+- **Server.** `services/fans.py` reads the kernel's `hwmon` files. `Hwmon` holds what each driver needs, and `Fans` the rules that keep the machine cool: floors, giving fans back on heat, on a missing temperature or on a stopped fan, and an undo that `ExecStopPost` runs. Whatever changes here, every failure must lead to more cooling.
+- **Two drivers, two orders.** A Kraken applies the power it was last given on going manual, so its power is written first. An `nct6775` chip refuses a power until it is manual, so its fan goes through full power. Other chips are only read, since their modes may mean something else.
+- **No root code.** `systemd/allow-fans.sh` gives the account's group write access to the fans' files with a udev rule, and the dashboard still runs as a normal user.
+- **Not tried yet.** Setting a real fan. The owner runs `systemd/allow-fans.sh` first, since it needs `sudo`.
+- **Left out.** Setting an NVIDIA fan, which needs root, and curves of power by temperature.
+
 ### Card grid follow-ups (done, on `main`)
 
 - **Repeat cards.** Each card has its own ID, `{id, app, w, h, view}` in the `tiles` setting. An app's first card remembers what it shows as a setting, as before. Further cards keep theirs in `view`, through `ctx.keep` and `ctx.recall`.
 - **Three live cards.** Browsers allow six connections to a server, and a terminal or an open log holds one each. `STREAMS` in `tiles.js` limits cards of apps with `streams: true` to three together, which leaves room for requests. Two Terminal cards never show the same shell, because a shell has only one size.
 - **Gaps.** `shell/pack.js` works out where each card goes. A later card fills a gap if it fits, and otherwise the gap stays empty. Cards used to grow into gaps, so a card alone on a row showed at full width. The owner asked on 2026-12-30 for cards to keep the size they are given.
 - **Making way.** A resize changes only that card when it shrinks (`reshape` in `pack.js`). When it grows, the cards to its right move along into empty space, then the widest of them gives up width. If they are all at their narrowest, the last ones drop to the next row. Cards stacked beside a taller card make way in height in the same manner, and otherwise a taller card moves the rows below it down. If its new size fits a gap further up, the outline shows it there during the drag, and the card goes there when it is let go.
-- **Narrow cards.** The narrowest is 2 columns (`NARROWEST` in `tiles.js`), or 3 in windows up to 1250 pixels wide. The container rules near the end of `style.css`, for 299 and 235 pixels, make each app fit. Check a new app at both.
+- **Cards by size.** The narrowest card is 2 columns (`NARROWEST` in `tiles.js`), or 3 in windows up to 1250 pixels wide. What a card shows goes by its own pixels, in the `@container panel` rules in `style.css`: tiny to 235 wide, small to 340, medium to 559, wide to 859, and full, and short to 379 high, medium to 539, and tall. Tiles for readings are containers too (`tile`), so the same tile suits every card. Check a new app at 2 by 2, 3 by 2, 4 by 3 and a full row.
+- **Two lines.** Tiles, rows and buttons stand 14 pixels from the card's edge (`--inset`), and all text and row icons 26 (`--key`). Don't add a third. 14 is the card's radius less a tile's, so the corners run parallel.
+- **Lines and cells.** Readings that change by the second have a line, and shares of something fixed (memory, storage) have 40 cells. The owner found thin progress bars a waste of the space.
+- **What style.css decides for scripts.** `--well` on a `.split` says whether the chosen file or log fits beside the list, and `--named` on a tile whether it names the top processes. Scripts read them once a card has settled at a size, so that the server isn't asked for what doesn't show.
 - **Motion.** `shell/glide.js` animates every change of layout, with real widths and heights so that content reflows and doesn't stretch. What glides is a plain slot around each card, and its slide and its change of size are separate animations: gliding the glass cards themselves dropped about half the frames. While an edge is dragged the card follows the pointer, and an outline shows the slot it will take. Nothing animates under `prefers-reduced-motion`.
 - **Sizes and keys.** The title menu has widths, heights and moves. With the title focused, Shift and an arrow key resize the card by one step, and Alt and an arrow key move it. On a phone the menu can move cards, which dragging can't.
 

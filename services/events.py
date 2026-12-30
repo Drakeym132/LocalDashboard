@@ -34,9 +34,9 @@ class Events:
         with self.lock:
             return self.watchers[topic] > 0
 
-    def wait_for_watcher(self, topic):
+    def wait_for_watcher(self, topic, timeout=None):
         with self.lock:
-            self.lock.wait_for(lambda: self.watchers[topic] > 0)
+            self.lock.wait_for(lambda: self.watchers[topic] > 0, timeout)
 
     def stream(self, names):
         topics = set(names.split(','))
