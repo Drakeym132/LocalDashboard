@@ -1,7 +1,7 @@
-// The clock and the toolbar: date, uptime, server name, connection and system details.
+// The clock and the toolbar: date, system details, and a notice while the server can't be reached.
 import {$,fact,node} from '/shell/ui.js'
 import {on} from '/shell/hub.js'
-import {live} from '/shell/live.js'
+import {live,REACH,uptime} from '/shell/live.js'
 import {settings} from '/shell/settings.js'
 import {modal} from '/shell/modal.js'
 
@@ -15,18 +15,17 @@ function clock() {
   $('time').textContent=values.hour+':'+values.minute
   $('meridiem').textContent=(values.dayPeriod||'').toLowerCase()
   $('date').textContent=date.toLocaleDateString('en-US',{timeZone:stats.zone,weekday:'long',month:'long',day:'numeric',year:'numeric'})
-  const mins=Math.floor((stats.uptime+date.getTime()/1000-stats.sample)/60)
-  $('uptime').textContent=(mins>=1440?Math.floor(mins/1440)+'d ':'')+Math.floor(mins%1440/60)+'h '+mins%60+'m'
 }
 on('status',fresh=>{
-  if(fresh){
-    clock()
-    $('host').textContent=live.stats.name
+  if(fresh)clock()
+  // System status says when the server is online, but that card may not be on the page. So say here when it isn't.
+  if(live.online)$('notice').replaceChildren()
+  else if(!$('notice').firstChild){
+    const pill=node('div','','control control--static')
+    pill.title=REACH.offline
+    pill.append(node('span','Offline','reach offline'))
+    $('notice').append(pill)
   }
-  const online=live.online
-  $('connection').className=online?'online':'offline'
-  $('connection').querySelector('b').textContent=online?'Online':'Offline'
-  $('connection').title=online?'Updated every 3 seconds':'Last known values. If this lasts, open SignalLab.command again.'
 })
 on('redraw',clock)
 setInterval(clock,500)
@@ -35,7 +34,7 @@ $('info').onclick=()=>{
   const {root}=modal('System details'), stats=live.stats
   if(!stats)return root.append(node('p','Waiting for server…'))
   for(const [name,value] of Object.entries({
-    Hostname:stats.name,'Operating system':stats.os,'Time zone':stats.zone,
+    Hostname:stats.name,Uptime:uptime(),'Operating system':stats.os,'Time zone':stats.zone,
     'GPU memory':stats.gpu?stats.gpu.used+' / '+stats.gpu.total+' MiB':'Unavailable',
     'Network interface':stats.interface || 'Unavailable','Disk mount':'/','Sample interval':'3 seconds','Chart window':'Up to 3 minutes'
   })){

@@ -1,9 +1,6 @@
 // Small pieces of interface shared by the shell and the apps.
 export const $ = id => document.getElementById(id)
 const paths = {
-  settings:'M10 2h4l.7 2.5 2.3 1.3 2.5-.6 2 3.6-1.8 1.9v2.6l1.8 1.9-2 3.6-2.5-.6-2.3 1.3L14 22h-4l-.7-2.5L7 18.2l-2.5.6-2-3.6 1.8-1.9v-2.6L2.5 8.8l2-3.6 2.5.6 2.3-1.3ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
-  uptime:'M4 10a8.5 8.5 0 1 1 1 7M1 7l3 3 3-3M12 7v5l3 2',
-  server:'M4 3h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M4 14h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1v-5q0-1 1-1M7 6.5h.2M7 17.5h.2',
   cpu:'M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   gpu:'M2 4v15m0-13h18q2 0 2 2v7q0 2-2 2H2m6 0v2h8v-2M12 11.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0m3-1.5h4m-4 3h4',
   memory:'M2 6h20v10h-20zM6 10v2m4-2v2m4-2v2m4-2v2M5 16v3m4-3v3m6-3v3m4-3v3',
@@ -20,6 +17,7 @@ const paths = {
   services:'M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M5.6 18.4l2.1-2.1m8.6-8.6 2.1-2.1M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   folder:'M3 7q0-2 2-2h4l2 2.5h8q2 0 2 2V17q0 2-2 2H5q-2 0-2-2Z',
   file:'M6 3h8l5 5v11q0 2-2 2H7q-2 0-2-2V4q0-1 1-1M14 3v5h5',
+  undo:'M4 12a8 8 0 1 0 2.5-5.8M4 3v5h5',
   refresh:'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5',
   download:'M12 4v11m-5-5 5 5 5-5M4 20h16',
   upload:'M12 16V5M7 10l5-5 5 5M4 20h16',
@@ -48,8 +46,10 @@ export function build(root, markup) {
   icons(root)
   return name=>root.querySelector('[data-ref="'+name+'"]')
 }
-export function pills(label,options,value,choose){
-  const group=node('div','','pills')
+// Buttons of which one is chosen. choose(key) is called when that is another, and show(key) on the group marks one as chosen.
+// They are separate pills of glass unless cls names another style for the group.
+export function pills(label,options,value,choose,cls='pills'){
+  const group=node('div','',cls)
   group.setAttribute('role','group')
   group.setAttribute('aria-label',label)
   const select=key=>{
@@ -59,12 +59,13 @@ export function pills(label,options,value,choose){
     }
   }
   for(const [key,text] of Object.entries(options)){
-    const btn=node('button',text,'control')
+    const btn=node('button',text,cls==='pills'?'control':'')
     btn.dataset.key=key
     btn.onclick=()=>{select(key);choose(key)}
     group.append(btn)
   }
   select(value)
+  group.show=select
   return group
 }
 export function fact(name,value){

@@ -1,9 +1,16 @@
-// System status: the latest CPU, GPU, memory, storage and network readings. Select one for its details.
+// System status: whether the server is online, for how long it has been up, and its latest CPU, GPU, memory, storage and
+// network readings. Select a reading for its details.
 import {build} from '/shell/ui.js'
-import {live} from '/shell/live.js'
+import {live,REACH,uptime} from '/shell/live.js'
 import {METRICS,rate,temp} from '/apps/monitor/metrics.js'
 import {openMetric} from '/apps/monitor/detail.js'
 
+const server=`
+  <div class="server">
+    <span class="up"><span>Uptime</span> <b data-ref="uptime">—</b></span>
+    <span class="host" data-ref="host"></span>
+    <span class="reach" data-ref="reach">Connecting</span>
+  </div>`
 const markup=`
   <div class="tiles">
     <button class="bubble-tile metric cpu" data-metric="cpu">
@@ -33,7 +40,7 @@ const markup=`
     </button>
   </div>`
 export default {id:'system',title:'System status',icon:'activity',className:'system',size:[5,3],mount(root,ctx){
-  const ref=build(root,markup)
+  const bar=build(ctx.heading,server), ref=build(root,markup)
   root.querySelectorAll('[data-metric]').forEach(btn=>btn.onclick=()=>openMetric(METRICS[btn.dataset.metric]))
   // The last 3 minutes of a column of the readings' short history.
   function chart(id,column){
@@ -59,9 +66,18 @@ export default {id:'system',title:'System status',icon:'activity',className:'sys
     ctx.globalAlpha=.22;ctx.fillStyle=fill;ctx.fill()
     el.title='Peak '+Math.max(...series)+'% over '+(stats.history.length*3)+' seconds'
   }
+  function reach(){
+    const state=live.online?'online':'offline'
+    if(!live.online&&!live.stats)return
+    bar('reach').className='reach '+state
+    bar('reach').textContent=live.online?'Online':'Offline'
+    bar('reach').title=REACH[state]
+  }
   function render(){
     const stats=live.stats
     if(!stats)return
+    bar('uptime').textContent=uptime()
+    bar('host').textContent=stats.name
     ref('cpu').textContent=stats.cpu+'%'
     ref('cpu-label').textContent=stats.model+temp(stats.temp)
     ref('gpu').textContent=stats.gpu?stats.gpu.load+'%':'—'
@@ -78,7 +94,8 @@ export default {id:'system',title:'System status',icon:'activity',className:'sys
     ref('rx').textContent=rate(stats.rates?.[0])
     ref('tx').textContent=rate(stats.rates?.[1])
   }
-  ctx.on('status',fresh=>{if(fresh)render()})
+  ctx.on('status',fresh=>{reach();if(fresh)render()})
   ctx.on('redraw',render)
+  reach()
   render()
 }}

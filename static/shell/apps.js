@@ -6,7 +6,8 @@
 // ctx.keep({key: value}) remembers something for this card, and ctx.recall(key) gives it back. The key must be one that
 // services/settings.py lists.
 // An app may also have needs, the name of the switch on the server that must be on for it to be offered, and streams,
-// true if a card of it can hold a connection open.
+// true if a card of it can hold a connection open. actions, {label: fn}, are extra items for its title menu. Each fn returns a
+// promise of what to tell screen readers.
 import {api} from '/shell/api.js'
 import {scope} from '/shell/hub.js'
 import system from '/apps/monitor/system.js'
@@ -16,8 +17,9 @@ import processes from '/apps/monitor/processes.js'
 import files from '/apps/files/index.js'
 import terminal from '/apps/terminal/index.js'
 import units from '/apps/units/index.js'
+import appearance from '/apps/look/index.js'
 
-export const apps=Object.fromEntries([system,chat,activity,network,processes,files,terminal,units].map(app=>[app.id,app]))
+export const apps=Object.fromEntries([system,chat,activity,network,processes,files,terminal,units,appearance].map(app=>[app.id,app]))
 // Leave out the apps whose switch is off. The server refuses what they would ask for in any case.
 export async function admit(){
   let on={}

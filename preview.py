@@ -20,14 +20,14 @@ LAYERS = ('card', 'tile', 'pill', 'menu')
 
 
 def save_glass(values):
-    """Write the Glass tile's settings, whole numbers from 0 to 100, as the defaults in glass.css."""
+    """Write the glass settings, whole numbers from 0 to 100, as the defaults in glass.css."""
     keys = {f'{layer}-{kind}' for layer in LAYERS for kind in ('frost', 'tint')}
     if (not isinstance(values, dict) or set(values) != keys
             or any(type(v) is not int or not 0 <= v <= 100 for v in values.values())):
         raise ValueError('Invalid glass settings.')
     lines = [f"  --{layer}-frost:{values[layer+'-frost']/100:g};--{layer}-tint:{values[layer+'-tint']/100:g};\n" for layer in LAYERS]
     draft = GLASS.with_suffix('.tmp')
-    draft.write_text('/* Default glass settings, written by Save as default in the Glass tile. */\n:root{\n'
+    draft.write_text('/* Default glass settings, written by Save in the Appearance card. */\n:root{\n'
                      + ''.join(lines) + '}\n', encoding='utf-8')
     draft.replace(GLASS)
 
@@ -111,7 +111,7 @@ class OfflineChat(Chat):
 
 
 class Extras:
-    """What only the preview serves: the Glass tile's Save as default."""
+    """What only the preview serves: saving the glass, from the Appearance card's menu."""
     def __init__(self):
         self.routes = {'POST /api/glass': self.glass}
 
@@ -132,7 +132,7 @@ class PreviewApp(App):
                          files=dict(root=home, changes=home/'Files', trash=state/'trash'), units=SampleUnits())
 
     def page(self):
-        # The page uses this mark to say that chat is offline and to offer Save as default.
+        # The page uses this mark to say that chat is offline and to offer saving the glass from the Appearance card's menu.
         return super().page().replace(b'<html lang="en">', b'<html lang="en" data-preview>')
 
 

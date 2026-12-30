@@ -19,19 +19,20 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 
 | File | Purpose |
 | --- | --- |
-| `static/index.html` | The shell's page: clock, toolbar, Glass tile and dialog |
+| `static/index.html` | The shell's page: clock, toolbar and dialog |
 | `static/style.css` | Colors, typography, layout and responsive styles |
 | `static/bubble-glass.css` | Bubble Glass material, copied unchanged from the Vista design system |
-| `static/glass.css` | Default frost and tint settings, written by the Glass tile |
+| `static/glass.css` | Default frost and tint settings, written by the Appearance card |
 | `static/signin.html` | The sign-in page |
 | `launch.py` | Run on the server by the launcher, to sign a browser in for as long as it is connected |
 | `static/shell/` | The shell: startup, the card grid, settings, the dialog and helpers the apps share |
-| `static/shell/art.js` | Lake and desert scenes behind the page, lit for the hour of the day |
+| `static/shell/art.js` | Lake and desert scenes behind the page and in the Appearance card, lit for the hour of the day |
 | `static/apps/monitor/` | System status, Activity, Network and Top processes |
 | `static/apps/chat/` | Codex chat |
 | `static/apps/files/` | Files |
 | `static/apps/terminal/` | Terminal |
 | `static/apps/units/` | Services |
+| `static/apps/look/` | Appearance |
 | `static/vendor/` | xterm.js 6.0.0 and its fit addon 0.11.0, which draw the terminal. Copied unchanged from npm, apart from file names |
 | `server.py` | Request handling, and the list of services |
 | `services/` | One file per service: readings, chat, settings, files, sign-in, switches, the terminal, systemd's services and the event stream |
@@ -39,13 +40,21 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 | `mac/SignalLab.command` | Portable macOS launcher for the live dashboard |
 | `systemd/dashboard.service` | Linux user service definition |
 
-The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. Drag the slider beside the clock to see any time of day, and select Live to return to the current time. The Glass tile, opened from the sliders button in the toolbar, adjusts the frost and tint of the cards, tiles and buttons. When you run `preview.py`, its Save as default button writes the current settings to `static/glass.css`, so you can commit and deploy them. Display settings can switch between the lake and the desert, hold a time of day, or choose the appearance separately.
+The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. The Appearance card has a slider that shows any time of day, and its Live button returns to the current time. It also switches between the lake and the desert, sets light or dark apart from the scene, chooses the time format and temperature unit, and sets the frost and tint of the glass: pick the cards, tiles, buttons or toolbar by its sample, then move the two sliders. Beside each slider is its value, which takes it back to the default once it has moved. A small card shows these in two parts, General and Glass, and a wide or tall one shows both together. When you run `preview.py`, the card's title menu has an item that saves the current glass to `static/glass.css`, so you can commit and deploy it.
 
-The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Files, Terminal or Services), to pick a common size, or to move or remove it. With the title focused, Shift and an arrow key resize the card, and Option (Alt) and an arrow key move it. The + button in the toolbar adds a card. The same card can be on the page more than once, each showing its own folder, chat, shell or time range, but Terminal and Services cards are limited to three together. If a shorter card leaves a gap with more cards below, a later card moves up into it, or the card above grows to fill it. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be from a third of the row to all of it, and the cards after it move to fit. Drag a card by its title bar onto another card to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Files, Terminal, Services or Appearance), to pick a common size, or to move or remove it. With the title focused, Shift and an arrow key resize the card, and Option (Alt) and an arrow key move it. The + button above the cards, across from the date, adds a card. The same card can be on the page more than once, each showing its own folder, chat, shell or time range, but Terminal and Services cards are limited to three together. If a shorter card leaves a gap with more cards below, a later card moves up into it, or the card above grows to fill it. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
-The desert scene fades through 16 photos named `1.jpg` to `16.jpg` in `static/desert/`, ordered from before sunrise to late night. The macOS Mojave wallpapers belong to Apple, so git ignores that folder. Without the photos, the Desert setting shows the lake. To use them on the live server, copy them there once.
+The desert scene fades through 16 photos named `1.jpg` to `16.jpg` in `static/desert/`, ordered from before sunrise to late night. The macOS Mojave wallpapers belong to Apple, so git ignores that folder. Without the photos, the Desert setting shows the lake. The Appearance card's small pictures use copies 640 pixels wide in `static/desert/small/`, and the full photos if those are missing. To use the photos on the live server, copy the folder there once, and again after adding the small copies.
+
+To make the small copies on a Mac:
+
+```bash
+mkdir -p static/desert/small && for i in {1..16}; do sips -s format jpeg -s formatOptions 65 --resampleWidth 640 static/desert/$i.jpg --out static/desert/small/$i.jpg; done
+```
+
+To copy them:
 
 ```bash
 scp -r static/desert user@host:dashboard/static/

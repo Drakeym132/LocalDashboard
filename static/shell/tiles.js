@@ -1,7 +1,7 @@
 // The cards on the page. Each runs an app and takes a number of the grid's 12 columns and of its rows.
 // Drag a card's right or bottom edge to resize it, and its title bar to move it. Its neighbours trade space with it, and the
 // others flow around them, so that no gap is left where a card can grow into it.
-// A card's title is a menu that changes its app, resizes, moves or removes the card, and the + button in the toolbar adds one.
+// A card's title is a menu that changes its app, resizes, moves or removes the card, and the + button above the cards adds one.
 // While the title has the focus, Shift and an arrow key resize the card, and Alt and an arrow key move it.
 import {$,icon,node} from '/shell/ui.js'
 import {emit,on} from '/shell/hub.js'
@@ -167,7 +167,7 @@ function menu(select,card){
   select.replaceChildren(
     group('Show',Object.values(apps).map(app=>[app.id,app.title,app.id!==card.app&&!room(app,card)])),
     ...small.matches?[]:[group('Width',sizes('w',WIDTHS)),group('Height',sizes('h',HEIGHTS))],
-    group('Card',[[':earlier','Move earlier',layout.length<2],[':later','Move later',layout.length<2],[':remove','Remove this card',layout.length<2]]))
+    group('Card',[...Object.keys(apps[card.app].actions||{}).map(name=>[':do '+name,name]),[':earlier','Move earlier',layout.length<2],[':later','Move later',layout.length<2],[':remove','Remove this card',layout.length<2]]))
   select.value=card.app
 }
 function choose(id,value){
@@ -177,6 +177,7 @@ function choose(id,value){
     layout=layout.filter(other=>other!==card)
     next=layout[0]
   }else if(value===':earlier'||value===':later')move(card,value===':later'?1:-1)
+  else if(value.startsWith(':do '))apps[card.app].actions[value.slice(4)]().then(text=>say(card,text||''))
   else if(value.startsWith(':w'))resize(card,'x',+value.slice(2))
   else if(value.startsWith(':h'))resize(card,'y',+value.slice(2))
   else layout[layout.indexOf(card)]=next=made(value,{w:card.w,h:card.h})
@@ -221,7 +222,7 @@ function frame(id){
   panel.append(heading,status)
   // Dragging the title bar moves the card to the place of whichever card it is dragged over.
   heading.onpointerdown=e=>{
-    if(e.button||small.matches||e.target.closest('.pick,button,select,input,.pills'))return
+    if(e.button||small.matches||e.target.closest('.pick,button,select,input,.pills,.track'))return
     let last=cardOf(id), moved=false
     dragging=true
     heading.setPointerCapture(e.pointerId)

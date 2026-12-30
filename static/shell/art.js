@@ -1,8 +1,35 @@
-// Show a mountain lake or desert dunes behind the whole page, lit for the hour of the day.
+// A mountain lake or desert dunes, lit for the hour of the day: behind the whole page, and in the Appearance card's pictures.
 // The lake is painted. The desert fades through the photos in static/desert.
-// scene.set(hour, place) takes 0 to 24 and 'lake' or 'desert'.
-export const scene = (() => {
-  const canvas = document.getElementById('landscape')
+// view(canvas) paints on a canvas, and its set(hour, place) takes 0 to 24 and 'lake' or 'desert'. A small view is for
+// pictures: it uses smaller photos, and leaves out what is there for the page's own text.
+
+// Photos are shared by every view. By address, each has its image and the paint functions waiting for it.
+const photos = {}, absent = new Set()
+function photo(src,paint) {
+  const found = photos[src]
+  if (found) {
+    if (!found.image.naturalWidth) found.waiting.add(paint)
+    return found.image
+  }
+  const image = new Image(), waiting = new Set([paint])
+  const done = () => { for (const again of waiting) again() }
+  photos[src] = {image,waiting}
+  image.onload = done
+  image.onerror = async () => {
+    // After a dropped connection, try again. A photo the server doesn't have is given up on.
+    try {
+      const reply = await fetch(src)
+      reply.body?.cancel()
+      if (reply.status===404) absent.add(src)
+    } catch {}
+    if (absent.has(src)) return done()
+    setTimeout(() => { delete photos[src]; done() },3000)
+  }
+  image.src = src
+  return image
+}
+
+export function view(canvas,small=false) {
   // Each ridge is [crest color, base color], from the farthest to the nearest.
   const night = {
     sky:['#0a0f26','#121a3a','#1d2650','#2d3566','#454677'],
@@ -32,41 +59,30 @@ export const scene = (() => {
     return Object.fromEntries(Object.keys(a).map(k => [k, mix(a[k],b[k],(hour-t0)/(t1-t0))]))
   }
   // Desert photos by the hour each one is lit for. Each holds, then fades into the next.
-  const photos = [[2.5,16],[5.4,1],[6.2,2],[6.9,3],[8,4],[9.3,5],[10.7,6],[12.3,7],[13.8,8],[15.2,9],[16.5,10],[17.6,11],[18.4,12],[19.1,13],[20.5,14],[23.5,15]]
+  const shots = [[2.5,16],[5.4,1],[6.2,2],[6.9,3],[8,4],[9.3,5],[10.7,6],[12.3,7],[13.8,8],[15.2,9],[16.5,10],[17.6,11],[18.4,12],[19.1,13],[20.5,14],[23.5,15]]
   // The main color of each photo, in file order. The glass can take on this tint.
   const tints = ['#557dba','#a8786c','#ae7956','#cbaa87','#c3ab8f','#c3aa8f','#cfbca1','#c2a67c','#b59a74','#a98a68','#a38067','#8f6a78','#4e6290','#29354f','#314160','#27344f']
-  const loaded = {}
+  // Whether the server lacks the photos. The lake is shown in their place.
   let missing = false
   function load(id) {
-    if (loaded[id]) return loaded[id]
-    const image = loaded[id] = new Image()
-    const src = '/desert/'+id+'.jpg'
-    image.onload = paint
-    image.onerror = async () => {
-      // Show the lake if the server doesn't have the photo. After a dropped connection, try again.
-      try {
-        const reply = await fetch(src)
-        reply.body?.cancel()
-        if (reply.status===404) missing = true
-      } catch {}
-      if (missing) return paint()
-      setTimeout(() => { delete loaded[id]; paint() },3000)
-    }
-    image.src = src
-    return image
+    const full = '/desert/'+id+'.jpg', little = '/desert/small/'+id+'.jpg'
+    const src = small && !absent.has(little) ? little : full
+    if (absent.has(full)) missing = true
+    return photo(src,paint)
   }
   // The two photos around this hour, and how far the first has faded into the second.
   function blend() {
-    const next = photos.findIndex(([t]) => t > hour), n = photos.length
-    const [t0,a] = photos[next<0 ? n-1 : (next+n-1)%n], [t1,b] = photos[Math.max(next,0)]
+    const next = shots.findIndex(([t]) => t > hour), n = shots.length
+    const [t0,a] = shots[next<0 ? n-1 : (next+n-1)%n], [t1,b] = shots[Math.max(next,0)]
     const t = Math.max(0,((hour-t0+24)%24)/((t1-t0+24)%24)*2-1), fade = t*t*(3-2*t)
     return [a,b,fade]
   }
   function paintPhotos(w,h) {
     const [a,b,fade] = blend()
     const pair = [load(a),load(b)]
+    if (missing) return paint()
     // Keep the last picture up until both photos arrive.
-    if (missing || !pair.every(p => p.complete && p.naturalWidth)) return
+    if (!pair.every(p => p.complete && p.naturalWidth)) return
     const dark = isNight(hour,place), key = [w,h,a,b,fade.toFixed(2),dark].join()
     if (key === painted) return
     painted = key
@@ -90,9 +106,10 @@ export const scene = (() => {
 
   // A soft haze behind the clock keeps its text readable.
   function haze(ctx,w,color,strength) {
+    if (small) return
     const hero = parseFloat(getComputedStyle(canvas).getPropertyValue('--hero'))
     ctx.save()
-    ctx.translate(w*.2,hero*.54)
+    ctx.translate(w*.2,hero*.62)
     ctx.scale(Math.max(w*.44,330),hero*.78)
     const wash = ctx.createRadialGradient(0,0,0,0,0,1)
     wash.addColorStop(0,alpha(color,.86*strength))
@@ -248,6 +265,7 @@ export const scene = (() => {
       }
     }
     // Fine grain hides gradient banding.
+    if (small) return
     ctx.setTransform(1,0,0,1,0,0)
     const grain = document.createElement('canvas')
     grain.width = grain.height = 256
@@ -268,7 +286,8 @@ export const scene = (() => {
       return mix(tints[a-1],tints[b-1],fade)
     },
     // Fetch every desert photo ahead of time, so moving through the day is smooth.
-    preload(where) { if (where==='desert' && !missing) photos.forEach(([,id]) => load(id)) },
+    preload(where) { if (where==='desert' && !missing) shots.forEach(([,id]) => load(id)) },
     set(value,where,sliding) { hour = value%24; place = where; moving = sliding; paint() }
   }
-})()
+}
+export const scene = view(document.getElementById('landscape'))

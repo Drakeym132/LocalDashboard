@@ -8,8 +8,7 @@ import {start} from '/shell/live.js'
 import {load} from '/shell/settings.js'
 import {restore} from '/shell/tiles.js'
 import '/shell/hero.js'
-import '/shell/prefs.js'
-import {openGlass} from '/shell/glass.js'
+import {applyGlass} from '/shell/glass.js'
 
 icons(document)
 // Only the lack of a session leads away from this page. A server's refusal doesn't, because when the tunnel is down
@@ -26,7 +25,7 @@ on('signedout',()=>{
 addEventListener('storage',e=>{if(e.key==='session'&&e.newValue)location.reload()})
 await admit()
 await load()
-openGlass()
+applyGlass()
 restore()
 look()
 start()

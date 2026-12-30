@@ -4,6 +4,12 @@ import {watch} from '/shell/stream.js'
 
 // stats is null until the first reading. offset is the server's clock minus this one's, in milliseconds.
 export const live = {stats:null, offset:0, online:false}
+// How long the server has been up, such as 3d 4h 5m.
+export function uptime(){
+  const {stats,offset}=live, mins=Math.floor((stats.uptime+(Date.now()+offset)/1000-stats.sample)/60)
+  return (mins>=1440?Math.floor(mins/1440)+'d ':'')+Math.floor(mins%1440/60)+'h '+mins%60+'m'
+}
+export const REACH={online:'Updated every 3 seconds',offline:'Last known values. If this lasts, open SignalLab.command again.'}
 export function start(){
   on('lost',()=>{live.online=false;emit('status',false)})
   watch('status',(stats,now)=>{

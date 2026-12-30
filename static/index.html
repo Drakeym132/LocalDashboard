@@ -20,31 +20,12 @@
       <div class="time"><span id="time">--:--</span><small id="meridiem"></small></div>
       <div id="date"></div>
     </div>
-    <div class="toolbar">
-      <div class="uptime control control--static"><i data-icon="uptime"></i> Uptime <strong id="uptime">—</strong></div>
-      <div class="control control--static status"><i data-icon="server"></i><span id="host">Server</span><div id="connection" role="status"><span></span><b>Connecting</b></div></div>
-      <div class="control group">
-        <button class="control-segment" id="add" title="Add a card" aria-label="Add a card"><i data-icon="plus"></i></button>
-        <span class="control-divider"></span>
-        <button class="control-segment" id="glass" title="Glass settings" aria-label="Glass settings" aria-controls="tuner"><i data-icon="sliders"></i></button>
-        <span class="control-divider"></span>
-        <button class="control-segment" id="prefs" title="Display settings" aria-label="Display settings"><i data-icon="settings"></i></button>
-        <span class="control-divider"></span>
-        <button class="control-segment" id="info" title="System details" aria-label="System details"><i data-icon="info"></i></button>
-      </div>
-    </div>
-    <div class="scrub control control--static">
-      <button id="live" title="Return to the current time">Live</button>
-      <input type="range" id="hour" min="0" max="1435" step="5" aria-label="Background time of day">
-      <output id="hour-label" for="hour"></output>
-    </div>
+    <div class="notice" id="notice" role="status"></div>
+    <button class="control tool" id="info" title="System details" aria-label="System details"><i data-icon="info"></i></button>
+    <button class="control tool" id="add" title="Add a card" aria-label="Add a card"><i data-icon="plus"></i></button>
   </header>
   <div class="grid"></div>
 </main>
-<section class="bubble-tile tuner" id="tuner" aria-label="Glass settings" hidden>
-  <header><i data-icon="sliders"></i><h2>Glass</h2><button class="bubble-button" id="glass-reset" title="Return to the saved defaults">Reset</button><button class="bubble-button" id="glass-save" hidden>Save as default</button><button class="bubble-button round" id="glass-close" aria-label="Close glass settings"><i data-icon="close"></i></button></header>
-  <div class="knobs"><span></span><small>Frost</small><small>Tint</small></div>
-</section>
 <dialog id="modal" class="bubble-modal">
   <div class="panel-heading"><h2 id="modal-title"></h2><button class="bubble-button round" id="close" aria-label="Close"><i data-icon="close"></i></button></div>
   <div id="content"></div>

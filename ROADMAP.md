@@ -30,7 +30,7 @@ Before building a large change to how the interface looks or behaves, describe i
 - **Services.** `services/` holds one class per file: `monitor`, `chat`, `settings` and `events`. Each has a `routes` dict, and `App` in `server.py` lists them. `services/__init__.py` describes what a service may have.
 - **Keep-alive.** The handler speaks HTTP/1.1. A request refused before its body is read must close the connection, or the body would be taken for the next request. Use `refuse()` for that, not `reply()`.
 - **One event stream.** `/api/events/<topics>` sends the newest value of each topic (`status`, `chat`, `processes`, `settings`), starting with the current ones. The page has one stream (`shell/stream.js`), and none while it is hidden. Processes are ranked only while a page is watching.
-- **Settings on the server.** The layout and display settings are in `config/settings.json` in the state folder. `shell/settings.js` is the page's copy. This includes the open chat, chart ranges and the Glass tile's position, because each launch has its own port and so its own browser storage.
+- **Settings on the server.** The layout and display settings are in `config/settings.json` in the state folder. `shell/settings.js` is the page's copy. This includes the open chat and chart ranges, because each launch has its own port and so its own browser storage.
 - **One server for preview.** `preview.py` runs the real services with a sample source of readings and a chat that refuses to start.
 
 ### Phase 4: sign-in and switches (done, on `main`)
@@ -117,7 +117,6 @@ All of this is optional, and each item stands on its own. Anything that can chan
 - **Files:** clear away the hidden `.upload-*.part` file that stays behind if the server is killed during an upload.
 - **Terminal:** search, and links that can be selected.
 - **Services:** search in logs, and show timers and sockets.
-- **Settings:** one card for the display settings and the Glass sliders.
 
 ## Decisions that belong to the owner
 
@@ -152,4 +151,4 @@ python3 preview.py --port 8767 --no-open
 
 ## Set aside
 
-The floating-windows build (window manager, dock, and a Settings app that merged Display settings with the Glass sliders) was deleted on 2026-12-28, at the owner's request. Its idea of one place for all settings could come back as a card, written afresh.
+The floating-windows build (window manager, dock, and a Settings app that merged Display settings with the Glass sliders) was deleted on 2026-12-28, at the owner's request. Its idea of one place for all settings came back as the Appearance card, written afresh.

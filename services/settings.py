@@ -23,19 +23,11 @@ def levels(value):
     return isinstance(value, dict) and all(type(v) is int and 0 <= v <= 100 for v in value.values())
 
 
-def flag(value):
-    return isinstance(value, bool)
-
-
-def point(value):
-    return isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value)
-
-
 # The page decides what a value means, and falls back to its defaults for one that it doesn't know.
 # Each launch has its own port, and browsers keep storage by port, so even what belongs to one window is kept here:
-# the open chat, folder and shell, which services are listed, the charts' ranges, and whether and where the Glass tile is open.
+# the open chat, folder and shell, which services are listed, and the charts' ranges.
 KEYS = dict(tiles=cards, glass=levels, place=text, scene=text, theme=text, hours=text, temp=text,
-            chat=text, range=text, activityRange=text, networkRange=text, glassOpen=flag, glassAt=point, folder=path, units=text, shell=number)
+            chat=text, range=text, activityRange=text, networkRange=text, folder=path, units=text, shell=number)
 
 
 class Settings:

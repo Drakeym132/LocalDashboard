@@ -4,6 +4,7 @@
 //   signedout      the server no longer accepts this page's session
 //   lost           the stream of events from the server broke off
 //   settings(keys) these settings changed, here or in another browser
+//   day            the scene moved to another time of day
 //   layout         the cards were moved, resized, added or removed
 //   files          files on the server were changed from this page
 //   shells         a shell was opened, closed or shown in another card
