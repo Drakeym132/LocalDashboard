@@ -80,7 +80,9 @@ function history(metric){
       ctx.beginPath();ctx.moveTo(pad.left,Y(v));ctx.lineTo(w-pad.right,Y(v));ctx.stroke()
       ctx.fillText(metric.format(v),0,Y(v)+4)
     }
-    ctx.fillText(at(from).replace(/:\d\d(?= |$)/,''),pad.left,h-5)
+    const start=at(from).replace(/:\d\d(?= |$)/,'')
+    // A narrow chart has room only for the end.
+    if(ctx.measureText(start+'  Now').width<w-pad.left-pad.right)ctx.fillText(start,pad.left,h-5)
     ctx.textAlign='right'
     ctx.fillText('Now',w-pad.right,h-5)
     for(const [,col,color] of metric.series){

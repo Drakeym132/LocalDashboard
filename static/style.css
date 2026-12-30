@@ -558,4 +558,66 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .chat .empty h3{font-size:20px}
 }
 @media(min-width:541px) and (max-width:960px){:root{--hero:152px}}
+/* Cards a quarter of the row wide or less. What doesn't fit beside the title goes on a line below it. */
+@container(max-width:299px){
+  .grid .panel-heading{flex-wrap:wrap;height:auto;gap:8px 7px;padding-top:14px;padding-bottom:10px}
+  .grid .pick{max-width:calc(100% + var(--inset) - 14px)}
+  .system .panel-heading{flex-wrap:nowrap}
+  .charted .history{padding:0 var(--inset) var(--inset)}
+  .charted .summary:has(span){display:none}
+  .legend{gap:12px}
+  /* One list above the other, scrolling together. */
+  .rankings{display:block}
+  .rankings>div+div{margin-top:14px}
+  .rankings .processes{grid-auto-rows:30px}
+  .rankings h3{margin-left:12px}
+  .rankings p{padding:0 12px;font-size:13px}
+  .network b{display:none}
+  .network{justify-content:space-between}
+  .network>span{margin:0}
+  .general .track button{padding:0 4px}
+  .chat .panel-heading .bubble-button:not(.round){padding:10px 11px;font-size:12px}
+  .chat .emblem{display:none}
+  .chat .empty{padding:0 var(--inset)}
+  .chat .empty h3{font-size:17px;text-align:center}
+  .chat .thread{padding:4px var(--inset) 6px}
+  .log div{flex-direction:column;gap:0}
+  .log time{text-align:left}
+}
+@container(max-width:299px) and (max-height:400px){.chat .suggestions{display:none}}
+/* Down to a sixth of the row. */
+@container(max-width:235px){
+  .grid .pick h2{font-size:16px}
+  .grid .panel-heading .pills,.grid .panel-heading>.track,.grid .unit-tools{flex:1 1 100%;min-width:0}
+  .panel-heading .pills{gap:4px}
+  .grid .panel-heading .pills .control{flex:1 1 auto;padding:0 5px;font-size:11.5px}
+  /* System status is a list of names and figures. */
+  .system .tiles{grid-template:repeat(4,minmax(0,1fr)) minmax(0,1.5fr)/minmax(0,1fr);gap:7px}
+  .system .metric{flex-direction:row;align-items:center;padding:0 14px;border-radius:999px}
+  .metric .top{flex:1;min-width:0}
+  .metric b{font-size:13px}
+  .metric strong{font-size:15px}
+  .metric small,.metric canvas,.metric .meter{display:none}
+  .system .network{flex-direction:column;align-items:stretch;justify-content:center;gap:0;border-radius:18px}
+  .network>span{justify-content:space-between;font-size:12px;line-height:1.3}
+  .network>span i{font-size:13px}
+  /* Only the dot, in its color. The word is still there for screen readers. */
+  .server{flex-shrink:0}
+  .reach{gap:0;font-size:0}
+  .chat .suggestions{display:none}
+  .chat form{padding:12px 10px 10px 14px}
+  .actions span{white-space:nowrap}
+  .look .body{padding:0 14px 16px;overflow-y:auto;scrollbar-width:none}
+  .look .theme .track{flex-wrap:wrap;height:auto;border-radius:20px}
+  .look .theme .track button{flex:1 1 40%;height:26px}
+  .look .units .track:first-child{flex:1 1 auto}
+  .general .choice.slide,.glass .choice.slide{grid-template-columns:0 minmax(0,1fr) 62px}
+  .value{font-size:12px}
+  .general .tracks{gap:6px}
+  .general .track{font-size:11.5px}
+  .general .track button{padding:0 3px}
+  .listing button:not(.more){gap:8px;padding:8px}
+  .listing small{display:none}
+}
+@container(max-width:235px) and (max-height:280px){.chat .empty h3{display:none}}
 @media(prefers-reduced-motion:reduce){.wait{animation:none}.meter span,.grip::after,.track button,.value{transition:none}}

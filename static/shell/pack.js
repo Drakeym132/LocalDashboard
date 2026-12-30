@@ -1,93 +1,51 @@
-// Where each card goes on the grid, and how its neighbours trade space with it when it is resized.
+// Where each card goes on the grid, and how its neighbours make way for it when it is resized.
 //
-// Cards go in order, each to the first place it fits, so a later card can fill a gap that an earlier one left.
-// Where a gap is still there, the card to its left grows right into it, and then the card above grows down. So nothing is
-// left empty where a card can grow into it. A card is shown at that size, which may be bigger than the one it saved.
-export function pack(cards,columns){
+// Cards go in order, each to the first place it fits, so a later card can fill a gap that an earlier one left. No card is
+// ever shown bigger than its size to fill a gap: space that no card fits in stays empty.
+// least is the narrowest a card can show in this window. A card saved narrower shows at that width.
+export function pack(cards,columns,least=1){
   const rows=[]  // For each row, which columns are taken.
   const clear=(x,y,w,h)=>{
     for(let row=y;row<y+h;row++)for(let col=x;col<x+w;col++)if(rows[row]?.[col])return false
     return true
   }
-  const take=({x,y,w,h})=>{for(let row=y;row<y+h;row++)(rows[row]||=[]).fill(true,x,x+w)}
-  const spots=cards.map(({w,h})=>{
+  return cards.map(card=>{
+    const w=Math.max(least,card.w), h=card.h
     for(let y=0;;y++)for(let x=0;x+w<=columns;x++)if(clear(x,y,w,h)){
-      const spot={x,y,w,h}
-      for(let row=0;row<y+h;row++)rows[row]||=Array(columns).fill(false)
-      take(spot)
-      return spot
+      for(let row=y;row<y+h;row++)(rows[row]||=Array(columns).fill(false)).fill(true,x,x+w)
+      return {x,y,w,h}
     }
   })
-  // All grow right before any grows down, so that a row is filled from the side first.
-  for(const spot of spots){
-    while(spot.x+spot.w<columns&&clear(spot.x+spot.w,spot.y,1,spot.h))spot.w++
-    take(spot)
-  }
-  for(const spot of spots){
-    while(spot.y+spot.h<rows.length&&clear(spot.x,spot.y+spot.h,spot.w,1))spot.h++
-    take(spot)
-  }
-  return spots
 }
-// The shared edge that a resize of card i moves: its right edge for axis x, its bottom edge for axis y. before holds the
-// cards that end on that line and after those that start on it, as far along as their edges overlap one another.
-// whole is whether a bottom edge runs across the full page.
-export function wall(spots,i,axis,columns){
-  const [at,size,from,length]=axis==='x'?['x','w','y','h']:['y','h','x','w']
-  const line=spots[i][at]+spots[i][size]
-  let low=spots[i][from], high=low+spots[i][length], before, after, grew=true
-  while(grew){
-    const along=spot=>spot[from]<high&&spot[from]+spot[length]>low
-    const found=test=>spots.flatMap((spot,k)=>test(spot)&&along(spot)?[k]:[])
-    before=found(spot=>spot[at]+spot[size]===line)
-    after=found(spot=>spot[at]===line)
-    const touching=[...before,...after].map(k=>spots[k])
-    const start=Math.min(low,...touching.map(spot=>spot[from]))
-    const end=Math.max(high,...touching.map(spot=>spot[from]+spot[length]))
-    grew=start<low||end>high
-    low=start
-    high=end
-  }
-  return {before,after,whole:axis==='y'&&low===0&&high===columns}
-}
-// The cards with new sizes, so that once packed, the neighbours of card i have traded space with it. size is the width
-// (axis x) or height (axis y) wanted for card i. Changes start from the shown sizes, since those are what the user sees.
+// The cards with card i at a new width (axis x) or height (axis y). spots is where the cards show now.
+// A card that shrinks leaves the others at their sizes. One that grows moves the cards beside or below it along into empty
+// space, and once there is none, they give up some of their size. If they can't give up enough, they keep their sizes and
+// go wherever they fit next.
 export function reshape(cards,spots,i,axis,size,{columns,least,shortest,tallest}){
-  const next=cards.map(card=>({...card}))
-  const {before,after,whole}=wall(spots,i,axis,columns)
-  if(axis==='x'){
-    size=Math.max(least,Math.min(columns-spots[i].x,size))
-    let d=size-spots[i].w
-    if(!d)return next
-    if(!after.length){
-      next[i].w=size
-      // Room for another card at the end of the row lets the next one come up into it.
-      if(-d>=least&&next[i+1])next[i+1].w=Math.min(next[i+1].w,-d)
-      return next
+  const spot=spots[i], alone=()=>cards.map((card,k)=>k===i?{...card,[side]:size}:{...card})
+  const [at,side,from,length]=axis==='x'?['x','w','y','h']:['y','h','x','w']
+  const [low,high]=axis==='x'?[least,columns]:[shortest,tallest]
+  size=Math.max(low,Math.min(high,size))
+  if(size===spot[side])return cards.map(card=>({...card}))
+  const line=spot[at]+spot[side]
+  // How far the cards after this one can move along: to the end of the row, or in a stack, to the bottom of the taller cards
+  // beside it. Where no taller card is beside it, the rows below just move down.
+  const limit=axis==='x'?columns:Math.max(...spots.filter(other=>other.y<line).map(other=>other.y+other.h))
+  if(size<spot[side]||spot[at]+size>limit)return alone()
+  const next=alone()
+  const others=spots.flatMap((other,k)=>other[at]>=line&&other[at]+other[side]<=limit
+    &&other[from]<spot[from]+spot[length]&&other[from]+other[length]>spot[from]?[k]:[])
+  // Go along each row the card is in (or in a stack, each column), and where the others no longer fit, make the biggest smaller.
+  for(let n=spot[from];n<spot[from]+spot[length];n++){
+    const along=others.filter(k=>spots[k][from]<=n&&spots[k][from]+spots[k][length]>n)
+    const shown=k=>Math.max(low,next[k][side])
+    for(let over=spot[at]+size+along.reduce((sum,k)=>sum+shown(k),0)-limit;over>0;over--){
+      const most=along.reduce((most,k)=>shown(k)>shown(most)?k:most)
+      if(shown(most)===low)return alone()
+      next[most][side]=shown(most)-1
     }
-    // A neighbour too narrow to give up the space keeps its width, and drops to the next row instead.
-    if(d>0&&after.some(k=>spots[k].w-d<least)){
-      next[i].w=size
-      return next
-    }
-    if(d<0)d=Math.max(d,least-Math.min(...before.map(k=>spots[k].w)))
-    if(!d)return next
-    for(const k of before)next[k].w=spots[k].w+d
-    for(const k of after)next[k].w=spots[k].w-d
-    return next
   }
-  size=Math.max(shortest,Math.min(tallest,size))
-  let e=size-spots[i].h
-  if(!e)return next
-  // An edge across the full page just moves the rows below it, so only one inside the page trades height.
-  const nested=!whole&&after.length>0
-  if(e>0&&!(nested&&after.every(k=>spots[k].h-e>=shortest))){
-    next[i].h=size
-    return next
-  }
-  if(e<0)e=Math.max(e,shortest-Math.min(...before.map(k=>spots[k].h)))
-  if(!e)return next
-  for(const k of before)next[k].h=Math.min(tallest,spots[k].h+e)
-  if(nested)for(const k of after)next[k].h=Math.min(tallest,spots[k].h-e)
-  return next
+  // Check that they do all keep their places, or else they would have made way for nothing.
+  const kept=pack(next,columns,least).every((to,k)=>to[from]===spots[k][from]&&(others.includes(k)||to[at]===spots[k][at]))
+  return kept?next:alone()
 }

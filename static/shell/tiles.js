@@ -1,6 +1,6 @@
 // The cards on the page. Each runs an app and takes a number of the grid's 12 columns and of its rows.
-// Drag a card's right or bottom edge to resize it, and its title bar to move it. Its neighbours trade space with it, and the
-// others flow around them, so that no gap is left where a card can grow into it.
+// Drag a card's right or bottom edge to resize it, and its title bar to move it. A card keeps the size it is given: the space
+// beside it stays empty until another card fits there. As it grows, its neighbours make way for it.
 // A card's title is a menu that changes its app, resizes, moves or removes the card, and the + button above the cards adds one.
 // While the title has the focus, Shift and an arrow key resize the card, and Alt and an arrow key move it.
 import {$,icon,node} from '/shell/ui.js'
@@ -11,17 +11,18 @@ import {pack,reshape} from '/shell/pack.js'
 import {glide} from '/shell/glide.js'
 import {save as store,settings} from '/shell/settings.js'
 
-const COLUMNS=12, NARROWEST=4, SHORTEST=2, TALLEST=6, MOST=24
+const COLUMNS=12, NARROWEST=2, SHORTEST=2, TALLEST=6, MOST=24
 // Browsers allow six connections to a server. The page's own stream holds one, and requests need some free.
 const STREAMS=3
-const WIDTHS={4:'Third of the row',6:'Half of the row',8:'Two thirds of the row',12:'Full row'}
+const WIDTHS={2:'Sixth of the row',3:'Quarter of the row',4:'Third of the row',6:'Half of the row',8:'Two thirds of the row',9:'Three quarters of the row',12:'Full row'}
 const HEIGHTS={2:'Short',3:'Medium',4:'Tall',6:'Tallest'}
 const USUAL=[{app:'system',w:5,h:3},{app:'chat',w:7,h:3},{app:'activity',w:12,h:2}]
 const grid=document.querySelector('.grid')
 // On a small screen the cards stack in one column, so there is nothing to resize.
 const small=matchMedia('(max-width:860px)')
-// Between phone and desktop widths the columns are narrow, so a card takes at least five.
-const middle=matchMedia('(max-width:1050px)')
+// Between phone and desktop widths the columns are narrow, so a card takes at least three.
+const middle=matchMedia('(max-width:1250px)')
+const least=()=>middle.matches?3:NARROWEST
 const open={}  // By card ID: the card's app, slot, panel and heading, and the function that stops its app.
 const whole=(n,least,most)=>Number.isInteger(n)&&n>=least&&n<=most
 // An ID that none of these cards has: the app's own, or with a number after it.
@@ -49,9 +50,8 @@ function saved(){
 }
 // In page order. Each card is {id, app, w, h, view}: a width in columns, a height in rows, and what its app shows in it.
 let layout=[], spots=[], dragging=false
-// The cards as they are saved: copies, because dragging changes those in layout. A card grown into a gap can be taller than
-// saved() accepts, so its height is capped.
-const kept=()=>layout.map(card=>({...card,h:Math.min(TALLEST,card.h)}))
+// The cards as they are saved: copies, because dragging changes those in layout.
+const kept=()=>layout.map(card=>({...card}))
 const save=()=>store({tiles:kept()})
 // Show the saved layout. A drag in progress is left to finish.
 export function restore(){
@@ -62,13 +62,14 @@ export function restore(){
   arrange()
 }
 on('settings',keys=>{if(keys.includes('tiles'))restore()})
-middle.addEventListener('change',()=>{flow();emit('layout')})
-small.addEventListener('change',()=>{for(const card of layout)menu(open[card.id].select,card)})
+const menus=()=>{for(const card of layout)menu(open[card.id].select,card)}
+middle.addEventListener('change',()=>{flow();menus();emit('layout')})
+small.addEventListener('change',menus)
 const cardOf=id=>layout.find(card=>card.id===id)
 const spotOf=card=>spots[layout.indexOf(card)]
 // Whether one more card of this app would leave enough connections. A card that is about to change doesn't count.
 const room=(app,leaving)=>!app.streams||layout.filter(card=>card!==leaving&&apps[card.app].streams).length<STREAMS
-const arranged=(cards=layout)=>pack(middle.matches?cards.map(card=>({...card,w:Math.max(card.w,5)})):cards,COLUMNS)
+const arranged=(cards=layout)=>pack(cards,COLUMNS,least())
 // Where an element goes on the grid.
 function put(el,{x,y,w,h}){
   for(const [name,value] of Object.entries({x:x+1,y:y+1,w,h}))el.style.setProperty('--'+name,value)
@@ -82,19 +83,8 @@ function place(){
 const flow=(change=place,extra=[])=>glide([...layout.map(card=>open[card.id].slot),...extra],change)
 // Give the cards these widths and heights. The cards are changed in place, since other code holds on to them.
 const take=sizes=>layout.forEach((card,i)=>{card.w=sizes[i].w;card.h=sizes[i].h})
-// Before a change to the layout, give each card the size it shows, so that space is traded from what the user sees.
-function adopt(){
-  if(!small.matches)take(spots)
-}
-// How far card i can be resized. It may show taller than the tallest height by filling a gap, and keeping that is no shrink.
-const limits=i=>({columns:COLUMNS,least:middle.matches?5:NARROWEST,shortest:SHORTEST,tallest:Math.max(TALLEST,spots[i].h)})
-// The cards with card i at a new width (axis x) or height (axis y).
-function sized(i,axis,size,lim){
-  const next=reshape(layout,spots,i,axis,size,lim)
-  // A card at the grid's right edge has no room to widen into, so it takes the width anyway and goes to a row of its own.
-  if(axis==='x')next[i].w=Math.max(lim.least,Math.min(COLUMNS,size))
-  return next
-}
+// How far a card can be resized.
+const limits=()=>({columns:COLUMNS,least:least(),shortest:SHORTEST,tallest:TALLEST})
 // What an app may keep for its card, such as the folder it shows. An app's first card keeps it as a setting of its own, so
 // that it is still there if the card is removed and added again. Any further card has a view, which goes when the card does.
 const memory=id=>({
@@ -115,25 +105,16 @@ function commit(card,next){
   const {w,h}=spotOf(card)
   say(card,w+' of '+COLUMNS+' columns wide, '+h+' rows high')
 }
-function resize(card,axis,size){
-  adopt()
-  const i=layout.indexOf(card)
-  commit(card,sized(i,axis,size,limits(i)))
-}
-// Resize a card by one column or row, or by as many as it takes for the page to look different, since a gap can draw it back.
+const resize=(card,axis,size)=>commit(card,reshape(layout,spots,layout.indexOf(card),axis,size,limits()))
+// Resize a card by one column or row.
 function nudge(card,axis,by){
-  adopt()
-  const i=layout.indexOf(card), lim=limits(i), side=axis==='x'?'w':'h', was=JSON.stringify(spots)
-  const [least,most]=axis==='x'?[lim.least,COLUMNS]:[lim.shortest,lim.tallest]
-  for(let size=spots[i][side]+by;size>=least&&size<=most;size+=by){
-    const next=sized(i,axis,size,lim)
-    if(JSON.stringify(arranged(next))!==was)return commit(card,next)
-  }
+  const lim=limits(), size=spotOf(card)[axis==='x'?'w':'h']+by
+  const [low,high]=axis==='x'?[lim.least,COLUMNS]:[SHORTEST,TALLEST]
+  if(whole(size,low,high))return resize(card,axis,size)
   say(card,'Can’t get '+(axis==='x'?by<0?'narrower':'wider':by<0?'shorter':'taller'))
 }
 // Move a card one place, or as many as it takes for the page to look different, since a gap can draw it back.
 function move(card,by){
-  adopt()
   const before=[...layout], look=()=>JSON.stringify(arranged().map(({x,y},i)=>[layout[i].id,x,y]).sort()), was=look()
   for(let to=layout.indexOf(card)+by;to>=0&&to<layout.length;to+=by){
     layout.splice(layout.indexOf(card),1)
@@ -161,12 +142,12 @@ function menu(select,card){
     }))
     return el
   }
-  // The mark is on the size that shows, which may be bigger than the saved one.
+  // The mark is on the size that shows, which in a narrow window may be wider than the saved one.
   const spot=spotOf(card)
   const sizes=(axis,names)=>Object.entries(names).map(([n,name])=>[':'+axis+n,name+(spot?.[axis]===+n?' ✓':'')])
   select.replaceChildren(
     group('Show',Object.values(apps).map(app=>[app.id,app.title,app.id!==card.app&&!room(app,card)])),
-    ...small.matches?[]:[group('Width',sizes('w',WIDTHS)),group('Height',sizes('h',HEIGHTS))],
+    ...small.matches?[]:[group('Width',sizes('w',WIDTHS).filter(([value])=>+value.slice(2)>=least())),group('Height',sizes('h',HEIGHTS))],
     group('Card',[...Object.keys(apps[card.app].actions||{}).map(name=>[':do '+name,name]),[':earlier','Move earlier',layout.length<2],[':later','Move later',layout.length<2],[':remove','Remove this card',layout.length<2]]))
   select.value=card.app
 }
@@ -193,11 +174,16 @@ function cell(){
   const style=getComputedStyle(grid), gap=parseFloat(style.columnGap)
   return {gap,column:(grid.clientWidth+gap)/COLUMNS,row:parseFloat(style.gridAutoRows)+gap}
 }
-// The card whose slot holds a point on screen. Not the element there, since one gliding past would count.
+// The card whose slot holds a point on screen, or in an empty space, the card before it in that row, with gap set.
+// Not the element there, since one gliding past would count.
 function cardAt(px,py){
   const rect=grid.getBoundingClientRect(), {column,row}=cell()
-  const x=Math.floor((px-rect.left)/column), y=Math.floor((py-rect.top)/row)
-  return layout[spots.findIndex(spot=>x>=spot.x&&x<spot.x+spot.w&&y>=spot.y&&y<spot.y+spot.h)]
+  const x=Math.min(COLUMNS-1,Math.floor((px-rect.left)/column)), y=Math.floor((py-rect.top)/row)
+  for(let col=x;col>=0;col--){
+    const i=spots.findIndex(spot=>col>=spot.x&&col<spot.x+spot.w&&y>=spot.y&&y<spot.y+spot.h)
+    if(i>=0)return {over:layout[i],gap:col<x}
+  }
+  return {}
 }
 function frame(id){
   const app=apps[cardOf(id).app]
@@ -220,24 +206,23 @@ function frame(id){
   pick.append(node('h2',app.title),arrow,select)
   heading.append(pick)
   panel.append(heading,status)
-  // Dragging the title bar moves the card to the place of whichever card it is dragged over.
+  // Dragging the title bar moves the card to the place of whichever card it is dragged over, or after the card before a gap.
   heading.onpointerdown=e=>{
     if(e.button||small.matches||e.target.closest('.pick,button,select,input,.pills,.track'))return
-    let last=cardOf(id), moved=false
+    let last=id, moved=false
     dragging=true
     heading.setPointerCapture(e.pointerId)
     heading.onpointermove=e=>{
-      const over=cardAt(e.clientX,e.clientY)
-      // Wait until the pointer reaches a different card, so that two cards of unequal size don't trade places back and forth.
-      if(over===last)return
-      last=over
+      const {over,gap}=cardAt(e.clientX,e.clientY), here=over&&over.id+(gap?' gap':'')
+      // Wait until the pointer reaches a different place, so that two cards of unequal size don't trade places back and forth.
+      if(here===last)return
+      last=here
       const card=cardOf(id)
       if(!over||over===card)return
-      // Only once something moves, so that a plain click changes nothing.
-      if(!moved)adopt()
+      const from=layout.indexOf(card), at=layout.indexOf(over), to=gap&&from>at?at+1:at
+      if(to===from)return
       moved=true
       panel.classList.add('moving')
-      const from=layout.indexOf(card), to=layout.indexOf(over)
       layout.splice(to,0,...layout.splice(from,1))
       // Only place the cards for now. Moving the element itself would end the drag.
       flow()
@@ -258,10 +243,9 @@ function frame(id){
       // A second press during a drag (another finger, say) would leave the first drag's outline behind.
       if(e.button||dragging)return
       e.preventDefault()
-      adopt()
       // A glide that is still running would outweigh the size set here.
       for(const animation of slot.getAnimations())animation.cancel()
-      const card=cardOf(id), i=layout.indexOf(card), lim=limits(i)
+      const card=cardOf(id), i=layout.indexOf(card), lim=limits()
       // Every step starts from the cards as they were, so that dragging back gives the neighbours their sizes back.
       const base=layout.map(card=>({...card})), was=spots.map(spot=>({...spot})), spot=was[i]
       // Measure the grid rather than the card, which may still be gliding.
@@ -297,14 +281,13 @@ function frame(id){
         if(shown===w+'x'+h)return
         let next=reshape(base,was,i,'x',w,lim)
         if(h!==spot.h)next=reshape(next,arranged(next),i,'y',h,lim)
-        const trial=arranged(next)[i]
-        // The card being resized must stay where it is.
-        if(trial.x!==spot.x||trial.y!==spot.y)return
         shown=w+'x'+h
         take(next)
-        // The dragged card follows the pointer, so only the others glide, along with the slot it will snap into.
+        // The dragged card follows the pointer, so only the others glide, along with the slot it will snap into. That can be
+        // somewhere else, such as a gap further up that it now fits, but the card stays under the pointer until it is let go.
         glide([...layout.filter(other=>other!==card).map(card=>open[card.id].slot),ghost],()=>{
           place()
+          put(slot,spot)
           put(ghost,spots[i])
         })
       }
@@ -321,7 +304,7 @@ function frame(id){
           place()
         })
         save()
-        for(const card of layout)menu(open[card.id].select,card)
+        menus()
         emit('layout')
         emit('redraw')
       }
@@ -349,7 +332,7 @@ function arrange(){
     }
     place()
   })
-  for(const card of layout)menu(open[card.id].select,card)
+  menus()
   // An app starts once its card is on the page at its size, so that it can measure itself.
   for(const {id,app} of added)open[id].stop=launch(apps[app],open[id].panel,open[id].heading,memory(id))
   $('add').disabled=layout.length>=MOST
