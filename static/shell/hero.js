@@ -1,7 +1,7 @@
-// The clock and the toolbar: date, system details, and a notice while the server can't be reached.
+// The clock and the toolbar: date and system details.
 import {$,fact,node} from '/shell/ui.js'
 import {on} from '/shell/hub.js'
-import {live,REACH,uptime} from '/shell/live.js'
+import {live,uptime} from '/shell/live.js'
 import {settings} from '/shell/settings.js'
 import {modal} from '/shell/modal.js'
 
@@ -16,17 +16,7 @@ function clock() {
   $('meridiem').textContent=(values.dayPeriod||'').toLowerCase()
   $('date').textContent=date.toLocaleDateString('en-US',{timeZone:stats.zone,weekday:'long',month:'long',day:'numeric',year:'numeric'})
 }
-on('status',fresh=>{
-  if(fresh)clock()
-  // System status says when the server is online, but that card may not be on the page. So say here when it isn't.
-  if(live.online)$('notice').replaceChildren()
-  else if(!$('notice').firstChild){
-    const pill=node('div','','control control--static')
-    pill.title=REACH.offline
-    pill.append(node('span','Offline','reach offline'))
-    $('notice').append(pill)
-  }
-})
+on('status',fresh=>{if(fresh)clock()})
 on('redraw',clock)
 setInterval(clock,500)
 

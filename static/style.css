@@ -73,28 +73,24 @@ html .hero .control{
 html.dark .hero .control{
   -webkit-backdrop-filter:blur(14px) saturate(185%);backdrop-filter:blur(14px) saturate(185%)
 }
-html:not(.dark) .hero{--good:#07503a}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.tool{display:flex;align-items:center;justify-content:center;justify-self:end;width:40px;height:40px;padding:0;border-radius:50%;font-size:18px}
+/* The system menu: a row of round buttons, level with the date and right above the cards. */
+.menubar{grid-area:menu;align-self:end;display:flex;gap:12px}
+.tool{display:flex;align-items:center;justify-content:center;width:56px;height:56px;padding:0;border-radius:50%;font-size:26px}
 .tool:disabled{opacity:.4}
 .tool:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:2px}
-#info{grid-area:info}
-/* The larger button is level with the date, right above the cards that it adds to. */
-#add{grid-area:add;align-self:end;width:56px;height:56px;font-size:26px}
-/* Whether the server can be reached: in System status, and beside the toolbar while it can't be. */
+/* Whether the server can be reached, in System status. */
 .reach{gap:7px;font-weight:610;color:var(--wait)}
 .reach::before{content:"";width:8px;height:8px;background:currentColor;border-radius:50%}
 .reach.online{color:var(--good)}
 .reach.online::before{background:var(--good-dot)}
 .reach.offline{color:var(--bad)}
-.notice{grid-area:notice;justify-self:end}
-.notice .control{display:flex;height:40px;padding:0 17px;border-radius:999px;font-size:14px}
-.hero{height:var(--hero);padding:24px 0;display:grid;grid-template:"when notice info" auto "when . add" 1fr/auto minmax(0,1fr) auto;align-items:start;gap:0 10px}
+.hero{height:var(--hero);padding:24px 0;display:grid;grid-template:"when . menu" 1fr/auto minmax(0,1fr) auto;align-items:start;gap:0 10px}
 /* The clock sets the type size, and the date and am/pm scale from it. */
 .when{grid-area:when;align-self:end;min-width:0;margin-left:4px;font-size:clamp(65px,7.3vw,100px);white-space:nowrap}
 .time{display:flex;align-items:baseline;font-variant-numeric:proportional-nums;line-height:.92;font-weight:650;letter-spacing:-.02em;color:var(--scene-ink)}
 .time small{margin-left:.06em;font-size:.68em;font-weight:650;letter-spacing:-.01em}
-/* The negative margin is the space under the letters, so that they stand level with the bottom of the add button. */
+/* The negative margin is the space under the letters, so that they stand level with the bottom of the menu buttons. */
 #date{margin:.32em 0 -.25em .08em;color:var(--scene-soft);font-size:.33em;font-weight:650;letter-spacing:-.005em;line-height:1.2}
 
 /* Appearance. Every control is a track of the same height, and a row is a name and what sets it. */
@@ -387,7 +383,7 @@ textarea::placeholder{color:var(--gray);opacity:1}
 pre,code{font-weight:400}
 code{font-size:.93em;background:var(--track);padding:2px 5px;border-radius:6px}
 pre{background:var(--track);overflow:auto;padding:14px;border-radius:14px;font-size:13px}
-.notice,.chat .error{color:var(--bad)}
+.chat .error{color:var(--bad)}
 .chat .error{padding:9px 26px;font-size:13px}
 .wait{font-size:13px;color:var(--gray);animation:pulse 1.2s ease-in-out infinite alternate}
 @keyframes pulse{to{opacity:.5}}
@@ -519,10 +515,10 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 }
 @media(max-width:540px){
   :root{--inset:12px;--hero:118px}
-  .hero{height:auto;min-height:var(--hero);padding:14px 0 18px;grid-template:"notice notice" auto "when info" auto "when add" 1fr/minmax(0,1fr) auto;row-gap:6px}
-  .notice .control{height:34px;margin-bottom:10px}
-  .tool{width:36px;height:36px}
-  #add{width:48px;height:48px;font-size:23px}
+  .hero{height:auto;min-height:var(--hero);padding:14px 0 18px;grid-template:"when menu" 1fr/minmax(0,1fr) auto}
+  /* Level with the time, which leaves the date the whole width. */
+  .menubar{align-self:start;gap:8px}
+  .tool{width:48px;height:48px;font-size:23px}
   .when{font-size:clamp(46px,15.5vw,81px)}
   .panel{border-radius:30px}
   .panel-heading{height:60px}
