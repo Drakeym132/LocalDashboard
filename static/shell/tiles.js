@@ -203,8 +203,7 @@ function frame(id){
   // The slot is what sits on the grid and glides. Gliding the glass card itself costs about half the frames.
   const slot=node('div','','slot'), panel=node('section','','panel control control--static '+(app.className||''))
   const heading=node('div','','panel-heading'), pick=node('div','','pick')
-  const mark=node('i',''), arrow=node('i',''), select=node('select',''), status=node('span','','sr-only')
-  icon(mark,app.icon)
+  const arrow=node('i',''), select=node('select',''), status=node('span','','sr-only')
   icon(arrow,'chevron')
   status.setAttribute('role','status')
   select.setAttribute('aria-label',app.title+' card')
@@ -217,7 +216,7 @@ function frame(id){
     if(e.altKey)move(card,step[0]+step[1])
     else if(!small.matches)nudge(card,step[0]?'x':'y',step[0]+step[1])
   }
-  pick.append(mark,node('h2',app.title),arrow,select)
+  pick.append(node('h2',app.title),arrow,select)
   heading.append(pick)
   panel.append(heading,status)
   // Dragging the title bar moves the card to the place of whichever card it is dragged over.

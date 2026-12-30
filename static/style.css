@@ -183,13 +183,13 @@ h3{font-size:14px;font-weight:650;letter-spacing:-.005em}
 .network>span i{font-size:16px;color:var(--down)}
 .network>span:last-child i{color:var(--up)}
 
-/* Tile titles are menus. The select covers the title and stays invisible. */
-.pick{position:relative;display:flex;align-items:center;gap:11px;min-width:0;height:36px;margin:0 auto 0 -6px;padding:0 10px 0 12px;border-radius:999px}
+/* Tile titles are menus. The select covers the title and stays invisible.
+   The title starts as far from the card's left edge as from its top, whatever the inset, so it sits evenly in the corner. */
+.pick{position:relative;display:flex;align-items:center;gap:7px;min-width:0;height:36px;margin:0 auto 0 calc(14px - var(--inset));padding:0 10px 0 12px;border-radius:999px}
 .pick:hover{background:var(--track)}
 .pick:has(select:focus-visible){outline:2px solid var(--bubble-focus-ring)}
-.pick>i{font-size:20px}
-.pick h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pick>i:nth-of-type(2){font-size:14px;margin-left:-5px;color:var(--gray)}
+.pick h2{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick>i{font-size:15px;color:var(--gray)}
 .pick select{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;opacity:0;font:inherit;font-size:16px;cursor:pointer}
 
 /* Charts that fill a tile */
@@ -365,6 +365,34 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 .pills .control{height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:550}
 /* A card a third of the row wide. */
 @container(max-width:440px){.panel-heading .pills{gap:5px;flex-wrap:nowrap}.panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}}
+/* The narrowest cards, so that their titles, buttons and figures fit. */
+@container(max-width:400px){
+  .panel-heading{gap:7px}
+  .pick{gap:5px;padding-right:6px}
+  .pick h2{font-size:18px}
+  .charted .summary{font-size:12px}
+  .suggestions{gap:8px}
+  .suggestions .bubble-button{padding:10px 12px;font-size:12px}
+  .metric .top{gap:6px}
+  .metric strong{font-size:18px}
+  .badge{width:28px;height:28px;font-size:16px}
+}
+@container(max-width:345px){
+  .pick h2{font-size:17px}
+  .pick{gap:3px;padding-right:4px}
+  .chat .panel-heading .bubble-button:not(.round) i{display:none}
+  .charted .summary{font-size:11px;letter-spacing:-.015em}
+  .suggestions{flex-direction:column}
+  .metric{padding:13px}
+  .metric .badge{display:none}
+  .network>span{margin-left:3px}
+}
+/* A phone's cards have narrower margins, so their tiles have room for the badges at this width. */
+@media(min-width:861px){@container(max-width:385px){
+  .metric{padding:13px}
+  .metric .badge{display:none}
+  .network>span{margin-left:3px}
+}}
 .legend{display:flex;gap:16px;margin-top:16px;font-size:12px;color:var(--gray)}
 .legend:empty{display:none}
 .legend i{width:14px;height:3px;border-radius:3px;margin-right:6px;vertical-align:middle}
@@ -416,7 +444,8 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .panel-heading{height:60px}
   .panel-heading .pills{gap:5px;flex-wrap:nowrap}
   .panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}
-  .pick{gap:8px;padding:0 6px 0 8px}
+  .pick{gap:5px;padding:0 6px 0 8px}
+  .pick h2{font-size:18px}
   .rankings{gap:12px}
   .rankings p{padding:0 12px;font-size:13px}
   .system{height:410px}
