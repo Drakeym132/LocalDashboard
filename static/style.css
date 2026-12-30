@@ -125,7 +125,9 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 .grid{--unit:clamp(134px,calc((100vh - var(--hero) - 24px - 4*var(--gap))/5),213px);display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:var(--unit);gap:var(--gap)}
 /* A card that fills a gap can come before an earlier one, so have the Tab key follow what is seen, where browsers can. */
 .grid{reading-flow:grid-rows}
-.panel{display:flex;flex-direction:column;grid-column:var(--x)/span var(--w);grid-row:var(--y)/span var(--h);min-width:0;min-height:0;border-radius:36px;color:var(--ink);container-type:size}
+/* A card's place on the grid. The slot glides and the glass card fills it: gliding the glass itself is slow to draw. */
+.slot{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);grid-column:var(--x)/span var(--w);grid-row:var(--y)/span var(--h);min-width:0;min-height:0}
+.panel{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:36px;color:var(--ink);container-type:size}
 .panel::before{height:130px}
 /* An even frost with a faint sheen, so the scene's color shows from top to bottom. */
 html .panel.control{
@@ -256,13 +258,23 @@ dialog:has(.preview){width:min(860px,94vw)}
 .grid .panel-heading{cursor:grab;user-select:none;-webkit-user-select:none}
 .grid .panel-heading>.pick,.grid .panel-heading>.pills{cursor:auto}
 .grip{position:absolute;z-index:2;touch-action:none}
-.grip-x{top:30px;bottom:30px;right:0;width:9px;cursor:ew-resize}
-.grip-y{left:30px;right:30px;bottom:0;height:9px;cursor:ns-resize}
+.grip-x{top:30px;bottom:30px;right:0;width:12px;cursor:ew-resize}
+.grip-y{left:30px;right:30px;bottom:0;height:12px;cursor:ns-resize}
 .grip-xy{right:0;bottom:0;width:30px;height:30px;cursor:nwse-resize}
 /* A corner mark shows where to pull. */
 .grip-xy::after{content:"";position:absolute;right:11px;bottom:11px;width:9px;height:9px;border:solid var(--gray);border-width:0 2px 2px 0;border-radius:0 0 5px;opacity:0;transition:opacity .15s}
 .panel:hover .grip-xy::after,.sizing .grip-xy::after{opacity:.55}
-.panel.sizing,.panel.moving{outline:2px solid var(--bubble-focus-ring);outline-offset:3px}
+.grip-x::after,.grip-y::after{content:"";position:absolute;left:50%;top:50%;translate:-50% -50%;border-radius:999px;background:var(--gray);opacity:0;transition:opacity .15s}
+.grip-x::after{width:4px;height:34px}
+.grip-y::after{width:34px;height:4px}
+.grip-x:hover::after,.grip-y:hover::after,.sizing .grip-x::after,.sizing .grip-y::after{opacity:.55}
+.panel.moving{outline:2px solid var(--bubble-focus-ring);outline-offset:3px}
+/* The card being resized follows the pointer over the others. Script sets its size in pixels, so it starts from its slot's top left. */
+.slot.sizing{position:relative;z-index:3;justify-self:start;align-self:start;width:100%;height:100%}
+/* Outweighs the rule that holds a card's shadow still, and adds to that shadow. */
+.sizing>.panel.control.control--static{box-shadow:var(--control-shadow-base),0 22px 48px -8px #0006}
+/* The slot that the card will snap into. */
+.ghost{position:relative;z-index:1;grid-column:var(--x)/span var(--w);grid-row:var(--y)/span var(--h);min-width:0;min-height:0;box-sizing:border-box;border:2px dashed var(--bubble-focus-ring);border-radius:36px;background:color-mix(in srgb,var(--gray) 12%,transparent);pointer-events:none}
 
 /* Chat */
 .chat .empty{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0}
@@ -374,8 +386,9 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 @media(max-width:860px){
   main{width:min(94%,650px)}
   .grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
-  .panel{grid-column:1/-1;grid-row:auto;height:380px}
-  .grip{display:none}
+  .slot{grid-column:1/-1;grid-row:auto}
+  .panel{height:380px}
+  .grip,.ghost{display:none}
   .system{height:440px}
   .chat{height:540px}
   .shell{height:480px}
@@ -431,4 +444,4 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .toolbar{align-self:flex-end}
   .time{top:-3px}
 }
-@media(prefers-reduced-motion:reduce){.wait{animation:none}.meter span{transition:none}}
+@media(prefers-reduced-motion:reduce){.wait{animation:none}.meter span,.grip::after{transition:none}}
