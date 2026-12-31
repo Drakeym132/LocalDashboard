@@ -1,6 +1,7 @@
 import hmac
 import http.client
 import base64
+import hashlib
 import io
 import json
 import logging
@@ -9,6 +10,7 @@ import re
 import shutil
 import socket
 import ssl
+import subprocess
 import tempfile
 import threading
 import time
@@ -27,10 +29,10 @@ from services.chat import Chat
 from services.events import Events
 from services.monitor import Linux, Monitor, top_processes
 from services.files import Files
-from services.login import FREE, LASTS, STEP, WRONG, Login, device, six
+from services.login import ASKED, FREE, LASTS, STEP, UNKNOWN, WRONG, Login, device, six
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
-from services import fans, monitor, terminal, units
+from services import fans, monitor, passkeys, terminal, units
 
 
 class FakeCodex:
@@ -46,6 +48,33 @@ class FakeCodex:
         return self
     def __exit__(self, *args):
         pass
+
+
+class Passkey:
+    """A passkey and the browser that uses it, for one site."""
+    def __init__(self, site):
+        self.site, self.id = site, passkeys.pack(os.urandom(20))
+        self.folder = tempfile.TemporaryDirectory()
+        self.run('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', 'key')
+        self.point = self.run('ec', '-in', 'key', '-pubout', '-outform', 'DER')[-64:]
+
+    def run(self, *args, data=None):
+        return subprocess.run(['openssl', *args], cwd=self.folder.name, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
+
+    def answer(self, kind, challenge, origin, site, flags, count, more=b''):
+        client = json.dumps(dict(type=kind, challenge=challenge, origin=origin or self.site, crossOrigin=False)).encode()
+        name = site or urllib.parse.urlsplit(self.site).hostname
+        data = hashlib.sha256(name.encode()).digest()+bytes([flags])+count.to_bytes(4, 'big')+more
+        return dict(id=self.id, client=passkeys.pack(client), data=passkeys.pack(data)), data+hashlib.sha256(client).digest()
+
+    def make(self, challenge, origin='', site='', flags=0x45, kind='webauthn.create'):
+        name = passkeys.unpack(self.id)
+        more = bytes(16)+len(name).to_bytes(2, 'big')+name+passkeys.COSE[0]+self.point[:32]+passkeys.COSE[1]+self.point[32:]
+        return self.answer(kind, challenge, origin, site, flags, 0, more)[0]
+
+    def use(self, challenge, origin='', site='', flags=5, count=0, kind='webauthn.get'):
+        found, signed = self.answer(kind, challenge, origin, site, flags, count)
+        return dict(found, signature=passkeys.pack(self.run('dgst', '-sha256', '-sign', 'key', data=signed)))
 
 
 class DashboardTest(unittest.TestCase):
@@ -404,6 +433,113 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.ask(link, '/api/status', Authorization='Bearer '+made)[0], 403)
         self.assertEqual(self.ask(link, '/api/access/signout', {'id':'launch'})[0], 200)
         self.assertEqual(self.ask(link, '/api/access')[0], 403)
+
+    def test_passkeys(self):
+        app = self.serve()
+        link, code = self.connect(), self.password(app)
+        host, there = f'localhost:{self.port}', {'Origin':f'http://localhost:{self.port}', 'Host':f'localhost:{self.port}'}
+        def post(path, data, **headers):
+            status, body = self.ask(link, path, data, **{**there, **headers})
+            return status, json.loads(body)
+        def access(path, **data):
+            return post('/api/access/'+path, data)
+        key = Passkey('http://'+host)
+        self.assertNotIn(b'data-passkeys', self.ask(link, '/signin.html')[1])
+        # Making one takes the password and a code, and not at an address without a name.
+        self.assertEqual(access('passkey/ask')[0], 400)
+        self.assertEqual(self.ask(link, '/api/access/passkey/ask', {'password':self.PASSWORD, 'code':code()})[0], 400)
+        self.assertEqual(access('passkey/add', passkey=key.make('x'*75))[0], 400)
+        status, asked = access('passkey/ask', password=self.PASSWORD, code=code())
+        self.assertEqual((status, asked['known'], len(asked['user'])), (200, [], 22))
+        sign_in = post('/api/session', {'passkey':True}, Authorization='')[1]['challenge']
+        for wrong in (key.make(sign_in), key.make(asked['challenge'], flags=0x41), key.make(asked['challenge'], origin='http://example.com'),
+                      key.make(asked['challenge'], kind='webauthn.get'), dict(key.make(asked['challenge']), id='x'*43), {}, None, [], 'x', {'client':5}):
+            self.assertEqual(access('passkey/add', passkey=wrong)[0], 400, wrong)
+        self.assertEqual(access('passkey/add', passkey=key.make(asked['challenge']))[0], 200)
+        self.assertEqual(access('passkey/add', passkey=Passkey('http://'+host).make(asked['challenge']))[0], 400)  # Each challenge works once.
+        self.assertIn(b'data-passkeys', self.ask(link, '/signin.html')[1])
+        shown = access('signout', id='x')[0], json.loads(self.ask(link, '/api/access', **there)[1])['passkeys']
+        self.assertEqual((shown[0], [set(one) for one in shown[1]]), (400, [{'id', 'name', 'made', 'seen'}]))
+
+        # Signing in.
+        def ask():
+            return post('/api/session', {'passkey':True}, Authorization='')[1]['challenge']
+        def enter(found, **headers):
+            return post('/api/session', {'passkey':found}, Authorization='', **headers)
+        good = key.use(ask())
+        for wrong in (key.use(ask(), flags=1), key.use(ask(), origin='http://example.com'), key.use(ask(), site='example.com'), key.use(ask(), kind='webauthn.create'),
+                      key.use('x'*75), key.use(ask()[:-2]+'xx'), Passkey('http://'+host).use(ask()), dict(good, client=key.use(ask())['client']),
+                      dict(good, signature=key.use(ask())['signature']), dict(good, signature=''), dict(good, id=[]), dict(good, data='!'), {}, None, False, [good], 'x'):
+            self.assertEqual(enter(wrong), (403, {'error':UNKNOWN}), wrong)
+        forged = Passkey('http://'+host)
+        forged.id = key.id
+        self.assertEqual(enter(forged.use(ask()))[0], 403)
+        self.assertEqual(enter(good, Host=f'127.0.0.1:{self.port}', Origin=f'http://127.0.0.1:{self.port}')[0], 403)
+        status, found = enter(good)
+        self.assertEqual((status, set(found)), (200, {'session', 'proof'}))
+        self.assertEqual(enter(good)[0], 403)  # What was signed works once.
+        old = ask()
+        with patch('services.login.time.time', return_value=time.time()+ASKED+1):
+            self.assertEqual(enter(key.use(old))[0], 403)
+        self.assertEqual(enter(key.use(old))[0], 200)
+        # One that counts can't go back.
+        self.assertEqual(enter(key.use(ask(), count=5))[0], 200)
+        for count, status in ((5, 403), (4, 403), (0, 403), (6, 200)):
+            self.assertEqual(enter(key.use(ask(), count=count))[0], status, count)
+
+        # Turning on a switch takes a challenge for that switch, from that browser.
+        def challenge(name):
+            return access('challenge', name=name)[1]['challenge']
+        count = iter(range(7, 99))
+        def switch(name, challenge):
+            return access('switch', name=name, on=True, passkey=key.use(challenge, count=next(count)))[0]
+        self.assertEqual(access('challenge', name='missing')[0], 400)
+        self.assertEqual(switch('terminal', ask()), 400)
+        self.assertEqual(switch('terminal', challenge('fan-control')), 400)
+        mine, other = challenge('terminal'), 'Bearer '+found['session']
+        self.assertEqual(post('/api/access/switch', {'name':'terminal', 'on':True, 'passkey':key.use(mine, count=next(count))}, Authorization=other)[0], 400)
+        self.assertEqual(enter(key.use(mine, count=next(count)))[0], 403)
+        self.assertEqual(set(app.switches.view().values()), {False})
+        self.assertEqual(switch('fan-control', challenge('fan-control')), 200)
+        self.assertEqual([name for name, on in app.switches.view().items() if on], ['fan-control'])
+
+        # Without a session none of this answers.
+        for path in ('challenge', 'passkey/ask', 'passkey/add', 'passkey/remove'):
+            self.assertEqual(self.ask(self.connect(), '/api/access/'+path, {}, Authorization='')[0], 403)
+        # Removed, it no longer signs in. A new password removes them all.
+        name = shown[1][0]['id']
+        self.assertEqual(access('passkey/remove', id=name)[0], 200)
+        self.assertEqual(access('passkey/remove', id=name)[0], 400)
+        self.assertEqual(enter(key.use(ask(), count=99))[0], 403)
+        app.auth.login.add_passkey(key.make(app.auth.login.challenge('x')), 'x', 'http://'+host, 'Test')
+        self.assertEqual(enter(key.use(ask()))[0], 200)
+        self.password(app)
+        self.assertEqual(enter(key.use(ask()))[0], 403)
+
+    def test_passkeys_after_update(self):
+        """A password from before there were passkeys can have them too."""
+        app = self.serve()
+        self.password(app)
+        store = app.auth.login
+        kept = store.read()
+        del kept['passkeys']
+        store.create(kept)
+        self.assertEqual(store.passkeys(), {})
+        key = Passkey('https://signal.local:8443')
+        with self.assertRaises(ValueError):
+            store.passkey(key.use(store.challenge('x')), 'x', 'https://signal.local:8443')
+        store.add_passkey(key.make(store.challenge('x')), 'x', 'https://signal.local:8443', 'Test')
+        store.passkey(key.use(store.challenge('x')), 'x', 'https://signal.local:8443')
+        for site in ('https://signal.local:9999', 'https://other.local:8443', 'http://signal.local:8443', ''):
+            with self.assertRaises(ValueError, msg=site):
+                store.passkey(key.use(store.challenge('x')), 'x', site)
+
+    def test_no_passkeys_through_tunnel(self):
+        app = self.serve()
+        self.password(app)
+        with patch.object(preview.Server, 'ways', server.Server.ways):
+            for passkey in (True, {}):
+                self.assertEqual(self.ask(self.connect(), '/api/session', {'passkey':passkey}, Authorization='')[0], 403)
 
     def test_device_names(self):
         for agent, name in (('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605 (KHTML, like Gecko) Version/19.0 Mobile Safari/604.1', 'Safari on iPhone'),

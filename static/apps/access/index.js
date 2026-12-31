@@ -1,11 +1,13 @@
-// Access: the switches for what may change the server, and the browsers that are signed in.
-// Turning a switch on asks for the password and a new code. Turning one off, or signing a browser out, happens at once.
+// Access: the switches for what may change the server, the browsers that are signed in, and the passkeys.
+// Turning a switch on asks for a passkey, or the password and a new code. Turning one off, signing a browser out or removing a passkey
+// happens at once.
 // The heading switches between the two, and a card with room for both shows both.
 import {build,icon,node,pills,since,worded} from '/shell/ui.js'
 import {api,verify} from '/shell/api.js'
 import {emit} from '/shell/hub.js'
 import {live} from '/shell/live.js'
 import {modal} from '/shell/modal.js'
+import {make,usable,use} from '/shell/passkey.js'
 import {watch} from '/shell/stream.js'
 
 // What each switch allows, and what that means for whoever is signed in. process-control has nothing to switch yet.
@@ -17,12 +19,13 @@ const SWITCHES={
 const SIDES={features:'Features',browsers:'Browsers'}
 const problem=err=>err.status?err.message:err.name==='TimeoutError'||err instanceof TypeError?'Could not reach the server.':err.message
 
-// Ask for the password and a code, and turn a switch on with them. done is called with how things stand then.
-function unlock(name,ready,done){
-  const {title,means}=SWITCHES[name], view=modal('Turn on '+title.toLowerCase())
+// A dialog that asks for the password and a code. label is its button's, send(answer) uses what was typed, and done(result) follows.
+// With a passkey there is quick(), which does the same by itself.
+function prove(title,means,ready,{label,send,quick,done}){
+  const view=modal(title)
   view.root.append(node('p',means))
   if(!ready)return view.root.append(node('p','This takes a password, which isn’t set up yet. See Sign-in in the README.'))
-  const form=node('form','','unlock'), wrong=node('p','','problem'), go=node('button','Turn on','bubble-button bubble-button--primary')
+  const form=node('form','','unlock'), wrong=node('p','','problem'), go=node('button',label,'bubble-button'), fast=node('button','Use a passkey','bubble-button bubble-button--primary')
   const field=(label,input,more)=>{
     const box=node('label',label)
     Object.assign(input,{required:true,...more})
@@ -35,30 +38,48 @@ function unlock(name,ready,done){
   account.setAttribute('aria-hidden','true')
   wrong.setAttribute('role','alert')
   wrong.hidden=true
-  form.append(account,field('Password',password,{type:'password',autocomplete:'current-password'}),
-    field('New code',code,{autocomplete:'one-time-code',inputMode:'numeric',maxLength:20,spellcheck:false}),wrong,go)
-  form.onsubmit=async e=>{
-    e.preventDefault()
+  async function attempt(act,secret=true){
     if(go.disabled)return
-    go.disabled=true
+    go.disabled=fast.disabled=true
     wrong.hidden=true
     try{
-      await verify()
-      const found=await api('access/switch',{name,on:true,password:password.value,code:code.value})
+      if(secret)await verify()
+      const result=await act()
       if(view.alive())view.close()
-      return done(found)
+      return done(result)
     }catch(err){
       if(!view.alive())return
       wrong.textContent=problem(err)
       wrong.hidden=false
-      code.value=''
-      code.focus()
     }
-    go.disabled=false
+    go.disabled=fast.disabled=false
+    return true
   }
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(!await attempt(()=>send({password:password.value,code:code.value})))return
+    code.value=''
+    code.focus()
+  }
+  if(quick){
+    fast.type='button'
+    // What a passkey signs is of no use to another program.
+    fast.onclick=()=>attempt(quick,false)
+    form.append(fast,node('p','or','or'))
+  }else go.classList.add('bubble-button--primary')
+  form.append(account,field('Password',password,{type:'password',autocomplete:'current-password'}),
+    field('New code',code,{autocomplete:'one-time-code',inputMode:'numeric',maxLength:20,spellcheck:false}),wrong,go)
   view.root.append(form)
-  password.focus()
+  ;(quick?fast:password).focus()
 }
+// Turn a switch on. done is called with how things stand then.
+function unlock(name,{login,passkeys},done){
+  const {title,means}=SWITCHES[name], turn=answer=>api('access/switch',{name,on:true,...answer})
+  prove('Turn on '+title.toLowerCase(),means,login,{label:'Turn on',send:turn,done,
+    quick:usable&&passkeys.length&&(async()=>turn({passkey:await use((await api('access/challenge',{name})).challenge)}))})
+}
+const enroll=done=>prove('Add a passkey','A passkey signs you in, and turns on features, with your fingerprint, your face or your device’s passcode.',true,
+  {label:'Continue',send:async answer=>api('access/passkey/add',{passkey:await make(await api('access/passkey/ask',answer))}),done})
 
 export default {id:'access',title:'Access',icon:'shield',className:'access',size:[4,3],mount(root,ctx){
   const ref=build(root,`
@@ -98,7 +119,7 @@ export default {id:'access',title:'Access',icon:'shield',className:'access',size
     row.disabled=true
     row.onclick=async()=>{
       say()
-      if(!data.switches[name])return unlock(name,data.login,found=>changed(name,found))
+      if(!data.switches[name])return unlock(name,data,found=>changed(name,found))
       row.disabled=true
       try{await changed(name,await api('access/switch',{name,on:false}))}
       catch(err){if(alive){say(problem(err));render()}}
@@ -109,37 +130,57 @@ export default {id:'access',title:'Access',icon:'shield',className:'access',size
       row.setAttribute('aria-checked',data.switches[name])
     }
   })
-  function browser(one){
-    const row=node('div','','browser'+(one.here?' here':'')), words=node('span','','cut'), out=node('button','','bubble-button'), mark=node('i','')
-    const until=one.ends&&new Date(one.ends*1000).toLocaleDateString('en-US',{timeZone:live.stats?.zone,month:'short',day:'numeric'})
-    const used=one.here?'This browser':one.seen?'Used '+since(one.seen).replace(/^(To|Yes)/,s=>s.toLowerCase()):'', about=[used,until?'until '+until:'While it is open'].filter(Boolean).join(' · ')
-    const small=node('small','','cut')
-    small.append(...worded([about,used||'While it is open']))
+  // A row with a name, something about it in a long and a short form, and a button.
+  function entry(name,about,label,act){
+    const row=node('div','','browser'), words=node('span','','cut'), button=node('button','','bubble-button'), mark=node('i',''), small=node('small','','cut')
     icon(mark,'close')
-    words.append(one.name,small)
-    words.title=one.name+', '+about
-    out.append(mark,node('span','Sign out'))
-    out.setAttribute('aria-label','Sign out '+one.name)
-    out.title='Sign out'
-    out.onclick=async()=>{
+    small.append(...worded(about))
+    words.append(name,small)
+    words.title=name+', '+about[0]
+    button.append(mark,node('span',label))
+    button.setAttribute('aria-label',label+' '+name)
+    button.title=label
+    button.onclick=async()=>{
       say()
-      out.disabled=true
-      try{await api('access/signout',{id:one.id})}
+      button.disabled=true
+      try{await act()}
       catch(err){
-        if(alive){say(problem(err));load()}
-        return
+        if(alive)say(problem(err))
       }
-      if(!one.here)return alive&&load()
+      if(alive)load()
+    }
+    row.append(node('i','','dot'),words,button)
+    return row
+  }
+  function browser(one){
+    const until=one.ends&&new Date(one.ends*1000).toLocaleDateString('en-US',{timeZone:live.stats?.zone,month:'short',day:'numeric'})
+    const used=one.here?'This browser':one.seen?'Used '+short(since(one.seen)):'', about=[used,until?'until '+until:'While it is open'].filter(Boolean).join(' · ')
+    const row=entry(one.name,[about,used||'While it is open'],'Sign out',async()=>{
+      await api('access/signout',{id:one.id})
+      if(!one.here)return
       delete localStorage.session
       delete localStorage.proof
       location.replace('/signin.html')
-    }
-    row.append(node('i','','dot'),words,out)
+      await new Promise(()=>{})
+    })
+    if(one.here)row.classList.add('here')
     return row
+  }
+  const short=text=>text.replace(/^(To|Yes)/,s=>s.toLowerCase())
+  const passkey=one=>entry(one.name,['Added '+short(since(one.made))+(one.seen?' · used '+short(since(one.seen)):''),one.seen?'Used '+short(since(one.seen)):'Not used yet'],'Remove',
+    ()=>api('access/passkey/remove',{id:one.id}))
+  // Passkeys need a password first, and an address with a name.
+  function keys(){
+    if(!data.login||!usable&&!data.passkeys.length)return []
+    const add=node('button','','adder'), plus=node('i','')
+    icon(plus,'plus')
+    add.append(plus,node('span','Add a passkey'))
+    add.onclick=()=>{say();enroll(()=>alive&&load())}
+    return [node('h4','Passkeys'),...data.passkeys.map(passkey),...usable?[add]:[]]
   }
   function render(){
     for(const show of rows)show()
-    ref('browsers').replaceChildren(...data.devices.map(browser))
+    ref('browsers').replaceChildren(...data.devices.map(browser),...keys())
   }
   async function load(){
     const turn=++asked

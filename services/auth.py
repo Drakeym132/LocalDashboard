@@ -5,7 +5,7 @@ launch.py on the server, which starts a launch and prints a token that works onc
 session. There is one launch at a time. A new one, or the end of this one, ends its session. So a secret that reached
 another program after the tunnel closed is of no use when the tunnel is back.
 
-On the home network, a password and a code sign a device in for a month. login.py sets them up, and login.Login keeps them.
+On the home network, a password and a code, or a passkey, sign a device in for a month. login.py sets them up, and login.Login keeps them.
 
 Either way the page sends its session as a header with every request. It is not a cookie, because browsers send those
 to every port of an address, and other programs can listen there.
@@ -101,11 +101,12 @@ class Auth(Kept):
             return launch
         return self.login.device(key) if self.login else None
 
-    def signed_in(self, header, who=''):
-        """Whether an Authorization header holds a session. who is the address that the request came from."""
+    def signed_in(self, header, who='', site='', agent=''):
+        """Whether an Authorization header holds a session. who is the address that the request came from, site is what the
+        page's own address starts with if passkeys work there, and agent is what the browser says of itself."""
         kind, _, session = (header or '').partition(' ')
         key = digest(session) if kind == 'Bearer' else ''
-        self.here.who = who
+        self.here.who, self.here.site, self.here.agent = who, site, agent
         self.here.key = key if self.held(key) else ''
         return bool(self.here.key)
 
@@ -115,6 +116,12 @@ class Auth(Kept):
 
     def who(self):
         return getattr(self.here, 'who', '')
+
+    def site(self):
+        return getattr(self.here, 'site', '')
+
+    def agent(self):
+        return getattr(self.here, 'agent', '')
 
     def prove(self, question):
         """The answer to a page's question that only this server and that page can work out."""

@@ -205,7 +205,8 @@ if __name__ == '__main__':
     with Server(options.port, app) as server:
         app.start()
         # The link signs one browser in, and works once. Starting the preview again ends its session.
-        url = f'http://127.0.0.1:{options.port}/signin.html#{app.auth.launch()[1]}'
+        # By name, since passkeys don't work at an address without one.
+        url = f'http://localhost:{options.port}/signin.html#{app.auth.launch()[1]}'
         print(f'Preview with sample data. Sign in with {url}', flush=True)
         password(app)
         print('Press Ctrl-C to stop.', flush=True)

@@ -244,17 +244,26 @@ class Handler(BaseHTTPRequestHandler):
         """The address that a request came from. The Unix socket has none."""
         return self.client_address[0] if self.client_address else ''
 
+    def site(self):
+        """The start of this page's address, or nothing where a passkey can't be used: through the tunnel, or at an address without a name."""
+        host = (self.headers.get('Host') or '').lower()
+        if 'password' not in self.server.ways or re.fullmatch(r'[0-9.]+', host.rpartition(':')[0]):
+            return ''
+        return f'{self.server.scheme}://{host}'
+
     def page(self, body):
         """A page, marked if the server it came from takes a password, so that it can offer the form and say the right things."""
         if 'password' in self.server.ways:
-            body = body.replace(b'<html lang="en"', b'<html lang="en" data-login', 1)
+            mark = b' data-login data-passkeys' if self.server.app.auth.login.passkeys() else b' data-login'
+            body = body.replace(b'<html lang="en"', b'<html lang="en"'+mark, 1)
         return body
 
     def signed_in(self):
-        return self.server.app.auth.signed_in(self.headers.get('Authorization'), self.who())
+        return self.server.app.auth.signed_in(self.headers.get('Authorization'), self.who(), self.site(), self.headers.get('User-Agent'))
 
     def sign_in(self, data):
         app, way = self.server.app, 'token' if 'token' in data else 'password'
+        login, name = app.auth.login, device(self.headers.get('User-Agent'))
         # Through the tunnel only a token works. Its address is one that any program could take over and ask for a password on.
         if way not in self.server.ways:
             return self.reply({'error': "You can't sign in this way here."}, 403)
@@ -263,8 +272,12 @@ class Handler(BaseHTTPRequestHandler):
             if not secrets:
                 return self.reply({'error': 'This sign-in link was already used.'}, 403)
         else:
+            # A passkey needs something new to sign, so the page asks for that first.
+            if data.get('passkey') is True:
+                return self.reply({'challenge': login.challenge('signin')})
             try:
-                secrets = app.auth.login.sign_in(data.get('password'), data.get('code'), self.who(), device(self.headers.get('User-Agent')))
+                secrets = (login.sign_in_passkey(data['passkey'], self.site(), name) if 'passkey' in data
+                           else login.sign_in(data.get('password'), data.get('code'), self.who(), name))
             except Refused as exc:
                 return self.reply({'error': str(exc)}, 403)
         app.access.tell()

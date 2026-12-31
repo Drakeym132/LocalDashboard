@@ -15,7 +15,7 @@ open .
 python3 preview.py
 ```
 
-The preview opens on port 8766, signed in, with sample readings and chat disabled. To try signing in with a password, sign out in the Access card and use the password that the preview prints in Terminal. Press Return there for a code. To use another browser, restart the preview and open the link it prints in Terminal. Each link works once, and restarting the preview signs out the browser from before. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
+The preview opens on port 8766, signed in, with sample readings and chat disabled. To try signing in with a password, sign out in the Access card and use the password that the preview prints in Terminal. Press Return there for a code. Passkeys work there too, but only until the preview is started again, so delete them from your password manager afterwards. To use another browser, restart the preview and open the link it prints in Terminal. Each link works once, and restarting the preview signs out the browser from before. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
 
 | File | Purpose |
 | --- | --- |
@@ -173,9 +173,11 @@ For an iPhone or iPad, send it that file with AirDrop and install it in Settings
 
 If the `.local` name doesn't work, install `avahi-daemon` on the server, or use the address with numbers that `login.py` prints. Your router can give the server a fixed one.
 
+Once you are signed in, you can add a passkey in the Access card, with Add a passkey. It asks for your password and a new code. From then on your fingerprint, your face or your device's passcode signs you in and turns on features. Apple Passwords carries a passkey to your other Apple devices. A passkey belongs to the server's name, so it doesn't work at the address with numbers or through the launcher. Keep the password and the recovery codes for when you have no passkey at hand.
+
 A device stays signed in for 30 days. The Access card lists the browsers that are signed in, and can sign out any of them. After five wrong tries in a row, a device has to wait, longer each time.
 
-- To change the password or get new recovery codes, run `python3 login.py` again. It signs out every browser.
+- To change the password or get new recovery codes, run `python3 login.py` again. It signs out every browser and stops every passkey, so add those again and delete the old ones from your password manager.
 - To renew the certificate, which lasts a little over two years, run `python3 login.py certificate` and trust the new one on each device.
 - To go back to SSH only, run `python3 login.py off`.
 
@@ -243,7 +245,7 @@ With the switch on, whoever holds your sign-in can do all that you can on the se
 
 ### Switches
 
-Whatever could change the server is off until you turn it on in the Access card: changing files, the terminal and fan control. Turning one on asks for your password and a new code, even when you are signed in, so a page that you left open isn't enough. If you just used a code to sign in, wait for the next one. Turning one off takes effect at once and asks for nothing.
+Whatever could change the server is off until you turn it on in the Access card: changing files, the terminal and fan control. Turning one on asks for a passkey, or your password and a new code, even when you are signed in, so a page that you left open isn't enough. If you just used a code to sign in, wait for the next one. Turning one off takes effect at once and asks for nothing.
 
 The Access card needs the password from [Sign-in](#sign-in). Without one, or if you prefer, set a switch to `true` in `~/.local/state/signallab-dashboard/config/switches.json` on the server and refresh the page. The switches are `file-writes`, `terminal`, `fan-control` and `process-control`, which isn't used yet. A shell opened in the dashboard can change that file too.
 
@@ -251,5 +253,5 @@ The Access card needs the password from [Sign-in](#sign-in). Without one, or if 
 
 - The live dashboard listens on the user's Unix socket and, once `login.py` has set up a password, on port 8443 of the home network. Only forward it to loopback on a trusted Mac. Other programs on that Mac can reach the forwarded port, but get only the page's own files, which hold nothing private, so keep it that way in `static/`. This doesn't protect against a program that can already use your SSH key or read your browser's data.
 - Chat uses the server account's Codex allowance and read-only sandbox. It can read files. Prompts go to Codex. The dashboard's chat history lives outside this repository in `~/.local/state/signallab-dashboard/`, in addition to Codex's own session history. The card layout and display settings are in `config/settings.json` in the same folder.
-- The password isn't stored, only what is needed to check it. The authenticator's key is locked with the password, since Codex chat can read the account's files. Someone with a copy of `config/login.json` could still try passwords against it, so choose a long one.
+- The password isn't stored, only what is needed to check it. The authenticator's key is locked with the password, since Codex chat can read the account's files. Of a passkey, the server has only the public half, which lets nobody in. Someone with a copy of `config/login.json` could still try passwords against it, so choose a long one.
 - Keep credentials, local addresses, chat data and machine-specific launchers out of commits. The Albert Sans and Inter fonts are bundled under the licenses in `AlbertSans-LICENSE.txt` and `Inter-LICENSE.txt`, and xterm.js under the one in `static/vendor/xterm-LICENSE.txt`.

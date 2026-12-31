@@ -47,17 +47,19 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **No navigation because a server said so.** A 403 shows a message and never reloads the page, for the same reason.
 - **No secrets in a command's arguments.** Any account on the Mac can read those. The launcher pipes the address to `osascript`.
 
-### Phase 8: password sign-in at home (built on a Mac, not deployed)
+### Phase 8: sign-in at home (built; being set up on the server)
 
 - **Two ways in.** The launcher's launch is as it was. `services/login.py` adds a password and a code from an authenticator app, for devices on the home network. `login.py` sets it up on the server, and without that nothing listens on the network. `Auth.held` finds the session of either.
 - **One way per door.** `ways` on each server class says how a browser may sign in there. The tunnel takes only the launcher's token, because its address on the Mac can be taken over by a program that shows the same form. The network takes only the password.
 - **Encrypted.** `Network` in `server.py` uses a certificate that `login.py` makes. Devices trust its root, whose key is thrown away as soon as it has signed, so that nobody who gets into the server can use that trust for other sites. If the network server can't start, the reason is logged and the tunnel still works.
 - **Home only.** It listens for IPv4 alone, answers only private addresses, and checks the `Host` header, since a site on the internet could point its own name at the server.
-- **Switches from the page.** The Access card turns them on through `Login.check`, which takes the password and an unused code. Being signed in is not enough, and any new route that could make the server less safe must go through it too.
+- **Passkeys.** `services/passkeys.py` checks the few parts of WebAuthn that are needed and leaves the signature to `openssl`. Only ES256 keys, and only with the owner verified. A passkey takes the password and a code to add, and then does the work of both.
+- **Challenges.** They are not stored, but carry a mark that only the server can make, over what they are for and which browser asked. So one for signing in can't turn on a switch, and one for the fans can't turn on the terminal. Each works once and for three minutes.
+- **Switches from the page.** The Access card turns them on through `Login.passkey`, or `Login.check`, which takes the password and an unused code. Being signed in is not enough, and any new route that could make the server less safe must go through one of these too.
 - **The key is locked with the password.** Codex chat can read the account's files. With the key in the open, a signed-in page could ask chat for it, work out a code and turn on the terminal.
 - **Still no cookies.** Browsers send those to every port of the server's name.
-- **Not tried yet.** Everything that needs the server: the port on a real home network, the `.local` name, the certificate on an iPhone, and `loginctl enable-linger`.
-- **Left out.** Passkeys, which the standard library can't check, a QR code for the authenticator's key, and changing the password from the page.
+- **Not tried yet.** Everything that needs the server: the port on a real home network, the `.local` name, the certificate on an iPhone, a passkey in Safari at a `.local` name (Chrome accepts one), and `loginctl enable-linger`.
+- **Left out.** A QR code for the authenticator's key, and changing the password from the page.
 
 ### Phase 5, first part: Files card, read only (done, on `main`)
 
