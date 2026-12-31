@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from server import STATE
-from services.login import STEP, Login, six
+from services.login import SHORTEST, STEP, Login, six
 
 PORT = 8443
 DAYS = 820  # Apple's devices refuse a certificate that lasts longer than 825.
@@ -108,7 +108,7 @@ def explain(folder):
 def choose(login, ask=input, hide=getpass.getpass):
     """Ask for a password and check that the authenticator app gives the right codes before using either."""
     while True:
-        password = hide('New password, at least 12 characters: ')
+        password = hide(f'New password, at least {SHORTEST} characters: ')
         try:
             kept, secret, codes = login.draft(password)
         except ValueError as exc:

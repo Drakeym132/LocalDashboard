@@ -333,7 +333,8 @@ class DashboardTest(unittest.TestCase):
         self.assertNotIn(secret.hex(), json.dumps(kept))
         self.assertNotEqual(kept['secret'], app.auth.login.draft(self.PASSWORD)[0]['secret'])
         with self.assertRaises(ValueError):
-            app.auth.login.draft('short')
+            app.auth.login.draft('x'*9)
+        app.auth.login.draft('x'*10)
 
     def test_login_limited(self):
         """Wrong tries have to wait longer and longer. Even the right password must, and another address need not."""

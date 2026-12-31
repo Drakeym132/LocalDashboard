@@ -20,7 +20,7 @@ import unicodedata
 from services.auth import Kept, digest
 
 ROUNDS = 600_000
-SHORTEST = 12
+SHORTEST = 10
 STEP = 30  # Seconds that an authenticator app shows each code.
 LASTS = 30*86400
 DEVICES = 20
