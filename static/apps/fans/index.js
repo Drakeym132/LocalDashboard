@@ -17,7 +17,7 @@ const rpm=fan=>fan.rpm?.toLocaleString('en-US')
 // Why a fan has no slider, or nothing if it has one.
 function fixed(fan,on){
   if(fan.kind==='gpu')return 'Only an administrator can set an NVIDIA fan, so the dashboard shows it without changing it.'
-  if(!on)return 'Speeds can be set once the fan-control switch is on. See Fans in the README.'
+  if(!on)return 'Speeds can be set once fan control is turned on in the Access card.'
   if(!fan.settable)return 'The server doesn’t let the dashboard set this fan yet. See Fans in the README.'
 }
 // A slider, with a button beside it that gives the fan back. say is called with what went wrong, or nothing, and moved with each

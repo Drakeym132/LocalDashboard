@@ -3,15 +3,20 @@
 This is the real server on a TCP port, so a new service or route needs nothing here unless it needs sample data.
 """
 import argparse
+import base64
 import itertools
 from http.server import HTTPServer
 import math
+import secrets
 import socket
+import sys
+import threading
 import time
 import webbrowser
 
 from server import BASE, STATIC, App, Connections, Handler
 from services.chat import Chat
+from services.login import STEP, six
 
 PORT = 8766
 
@@ -161,7 +166,24 @@ class PreviewApp(App):
         return super().page().replace(b'<html lang="en">', b'<html lang="en" data-preview>')
 
 
+def password(app):
+    """Give the preview a password of its own, which lasts until the next start, and show codes for it when Return is pressed."""
+    chosen = '-'.join(secrets.token_hex(2) for _ in range(4))
+    kept, secret, _ = app.auth.login.draft(chosen)
+    app.auth.login.create(kept)
+    print(f'To try signing in by password, sign out in the Access card.\n  Password: {chosen}\n'
+          f'  Code: press Return here for one, or add this key to an authenticator app: {base64.b32encode(secret).decode()}', flush=True)
+    def codes():
+        for _ in sys.stdin:
+            # The next code, if the one for now has been used.
+            step = int(time.time()//STEP)
+            print(six(secret, step+(app.auth.login.read().get('used') == step)), flush=True)
+    threading.Thread(target=codes, daemon=True).start()
+
+
 class Server(Connections, HTTPServer):
+    ways = ('token', 'password')
+
     def __init__(self, port, app):
         super().__init__(('127.0.0.1', port), Handler)
         self.app = app
@@ -184,7 +206,9 @@ if __name__ == '__main__':
         app.start()
         # The link signs one browser in, and works once. Starting the preview again ends its session.
         url = f'http://127.0.0.1:{options.port}/signin.html#{app.auth.launch()[1]}'
-        print(f'Preview with sample data. Sign in with {url}\nPress Ctrl-C to stop.', flush=True)
+        print(f'Preview with sample data. Sign in with {url}', flush=True)
+        password(app)
+        print('Press Ctrl-C to stop.', flush=True)
         if not options.no_open:
             webbrowser.open(url)
         try:

@@ -1,21 +1,25 @@
-"""Private, single-user Linux dashboard. Listens only on a Unix socket."""
+"""Private, single-user Linux dashboard. Listens on a Unix socket and, once login.py has set up a password, on the home network."""
 import inspect
+import ipaddress
 import json
 import logging
 import os
 import re
 import socket
 import socketserver
+import ssl
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+from services.access import Access
 from services.auth import Auth
 from services.chat import Chat
 from services.events import Events
 from services.fans import Fans
 from services.files import Files
+from services.login import Login, Refused, device
 from services.monitor import Linux, Monitor
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
@@ -29,6 +33,8 @@ SOCKET = RUNTIME / 'dashboard.sock'
 LAUNCH = RUNTIME / 'dashboard.launch'
 # The launcher forwards a different port each time. Checking the name keeps out sites that point theirs at 127.0.0.1.
 HOST = re.compile(r'(127\.0\.0\.1|localhost):[0-9]{1,5}')
+# The addresses that home networks use. Nothing on the internet has one of these.
+HOME = [ipaddress.ip_network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '127.0.0.0/8')]
 STATIC = BASE / 'static'
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
          '.woff2': 'font/woff2', '.jpg': 'image/jpeg'}
@@ -90,14 +96,15 @@ class App:
     """
     def __init__(self, state, launch, source, chat=Chat, extra=(), files=None, units=None, fans=None):
         state.mkdir(parents=True, exist_ok=True)
-        self.auth = Auth(launch)
+        self.auth = Auth(launch, Login(state/'config'/'login.json'))
         self.switches = Switches(state/'config')
         self.files = Files(state/'config', self.auth, self.switches, **(files or dict(protect=own_folders(state))))
         self.events = events = Events()
         self.monitor = Monitor(events, source)
         # Chat takes every .json file in its folder for a chat, so settings have a folder of their own.
+        self.access = Access(events, self.auth, self.switches)
         self.services = [self.auth, events, self.monitor, chat(state, events), Settings(state/'config', events),
-                         self.switches, self.files, Terminal(self.switches, self.auth), Units(events, units or Systemd()),
+                         self.switches, self.access, self.files, Terminal(self.switches, self.auth), Units(events, units or Systemd()),
                          Fans(state/'config', events, self.switches, fans), *extra]
         self.routes = [(re.compile(route), action) for service in self.services for route, action in service.routes.items()]
         # Only paths under /api/ are looked up here, and all of them need a session.
@@ -130,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle(self):
         try:
             super().handle()
-        except ConnectionError:
+        except (ConnectionError, ssl.SSLError):
             pass  # The page was closed.
 
     def begin(self, status, mime, *headers, policy=PAGE):
@@ -162,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.begin(200, 'text/event-stream', ('Connection', 'close'))
             for piece in pieces:
-                # The launch may have ended since the last one.
+                # The browser may have been signed out since the last one.
                 if not self.signed_in():
                     break
                 self.wfile.write(piece.encode())
@@ -194,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
             while left:
                 piece = file.read(min(PIECE, left))
                 count += 1
-                # Stop if the file got shorter, or, looking every 4 MiB, if the launch has ended.
+                # Stop if the file got shorter, or, looking every 4 MiB, if the browser was signed out.
                 if not piece or count % 64 == 0 and not self.server.app.files.valid(name):
                     self.close_connection = True
                     return
@@ -220,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             return self.refuse(400, {'error': str(exc)})
         except (ConnectionError, TimeoutError, socket.timeout):
-            self.close_connection = True  # The page went away, or the launch ended.
+            self.close_connection = True  # The page went away, or was signed out.
             return
         except OSError:
             logging.exception('An upload failed')
@@ -229,17 +236,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def valid(self):
         host = self.headers.get('Host')
-        if not HOST.fullmatch(host or '') or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+        if not self.server.allows(host or '') or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
             return False
-        return self.headers.get('Origin') in (None, 'http://'+host)
+        return self.headers.get('Origin') in (None, f'{self.server.scheme}://{host}')
+
+    def who(self):
+        """The address that a request came from. The Unix socket has none."""
+        return self.client_address[0] if self.client_address else ''
+
+    def page(self, body):
+        """A page, marked if the server it came from takes a password, so that it can offer the form and say the right things."""
+        if 'password' in self.server.ways:
+            body = body.replace(b'<html lang="en"', b'<html lang="en" data-login', 1)
+        return body
 
     def signed_in(self):
-        return self.server.app.auth.signed_in(self.headers.get('Authorization'))
+        return self.server.app.auth.signed_in(self.headers.get('Authorization'), self.who())
 
     def sign_in(self, data):
-        secrets = self.server.app.auth.sign_in(data.get('token'))
-        if not secrets:
-            return self.reply({'error': 'This sign-in link was already used.'}, 403)
+        app, way = self.server.app, 'token' if 'token' in data else 'password'
+        # Through the tunnel only a token works. Its address is one that any program could take over and ask for a password on.
+        if way not in self.server.ways:
+            return self.reply({'error': "You can't sign in this way here."}, 403)
+        if way == 'token':
+            secrets = app.auth.sign_in(data['token'])
+            if not secrets:
+                return self.reply({'error': 'This sign-in link was already used.'}, 403)
+        else:
+            try:
+                secrets = app.auth.login.sign_in(data.get('password'), data.get('code'), self.who(), device(self.headers.get('User-Agent')))
+            except Refused as exc:
+                return self.reply({'error': str(exc)}, 403)
+        app.access.tell()
         self.reply(secrets)
 
     def answer(self, action, args):
@@ -268,15 +296,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.download(self.path[10:])
         if self.path == '/':
             policy = TERMINAL if self.server.app.switches.view()['terminal'] else PAGE
-            return self.reply(self.server.app.page(), mime=TYPES['.html'], policy=policy)
+            return self.reply(self.page(self.server.app.page()), mime=TYPES['.html'], policy=policy)
         found = asset(self.path)
         if found:
-            return self.reply(found[0].read_bytes(), mime=found[1])
+            body = found[0].read_bytes()
+            return self.reply(self.page(body) if found[1] == TYPES['.html'] else body, mime=found[1])
         self.reply({}, 404)
 
     def do_POST(self):
         uploading = self.path.startswith('/api/files/upload/')
-        if (not self.valid() or self.headers.get('Origin') != 'http://'+self.headers.get('Host','')
+        if (not self.valid() or not self.headers.get('Origin')
                 or self.headers.get('Content-Type') != ('application/octet-stream' if uploading else 'application/json')
                 or self.headers.get('X-Dashboard') != '1'
                 or 'Transfer-Encoding' in self.headers):
@@ -306,9 +335,15 @@ class Handler(BaseHTTPRequestHandler):
 
 class Connections(socketserver.ThreadingMixIn):
     """How the server, and the preview's, take connections."""
+    scheme = 'http'
+    ways = ('token',)  # How a browser may sign in here.
     daemon_threads = True
     # The page asks for its scripts all at once. Python's usual queue of 5 would turn some of them away.
     request_queue_size = 128
+
+    def allows(self, host):
+        """Whether a request's Host header is a name of this server."""
+        return bool(HOST.fullmatch(host))
 
     def get_request(self):
         sock, addr = super().get_request()
@@ -323,10 +358,74 @@ class Server(Connections, socketserver.UnixStreamServer):
         super().__init__(path, Handler)
 
 
+class Network(Connections, socketserver.TCPServer):
+    """The dashboard on the home network, encrypted. Only addresses that home networks use are answered.
+
+    It listens for IPv4 alone, since with IPv6 a home's devices can be reached from the internet if the router allows it.
+    """
+    allow_reuse_address = True
+    scheme = 'https'
+    ways = ('password',)
+
+    def __init__(self, port, app, context, names, address='0.0.0.0'):
+        self.app = app
+        self.context = context
+        self.names = {name.lower() for name in names}
+        super().__init__((address, port), Handler)
+
+    def allows(self, host):
+        """Whether the Host header is this server's name or an address. Any other name could belong to a site that points it here."""
+        name, _, port = host.lower().rpartition(':')
+        if port != str(self.server_address[1]):
+            return False
+        try:
+            return name in self.names or bool(ipaddress.IPv4Address(name))
+        except ValueError:
+            return False
+
+    def verify_request(self, request, client):
+        address = ipaddress.ip_address(client[0])
+        return any(address in net for net in HOME)
+
+    def finish_request(self, request, client):
+        """Set up encryption in the connection's own thread, so that a slow device doesn't hold up the others."""
+        request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        try:
+            secure = self.context.wrap_socket(request, server_side=True)
+        except OSError:
+            return  # It gave up, doesn't trust the certificate, or isn't a browser.
+        with secure:
+            super().finish_request(secure, client)
+            try:
+                secure.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+
+def network(state, app):
+    """The server for the home network, or None if login.py has not set it up."""
+    folder = state/'network'
+    try:
+        config = json.loads((folder/'network.json').read_text())
+    except FileNotFoundError:
+        return None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(folder/'cert.pem', folder/'key.pem')
+    return Network(config['port'], app, context, config['names'])
+
+
 if __name__ == '__main__':
     os.umask(0o077)
     app = App(STATE, LAUNCH, Linux())
     app.start()
+    # The way in over SSH must work whatever is wrong with this one.
+    try:
+        home = network(STATE, app)
+        if home:
+            threading.Thread(target=home.serve_forever, daemon=True).start()
+    except Exception:
+        logging.exception('The dashboard is not on the home network')
     SOCKET.unlink(missing_ok=True)
     with Server(str(SOCKET), app) as server:
         server.serve_forever()

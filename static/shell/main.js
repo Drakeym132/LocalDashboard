@@ -3,6 +3,7 @@ import {icons,node} from '/shell/ui.js'
 import {emit,on} from '/shell/hub.js'
 import {modal} from '/shell/modal.js'
 import {look} from '/shell/look.js'
+import {home} from '/shell/api.js'
 import {admit} from '/shell/apps.js'
 import {start} from '/shell/live.js'
 import {load} from '/shell/settings.js'
@@ -19,7 +20,12 @@ if(!localStorage.session){
 }
 on('signedout',()=>{
   const {root}=modal('Signed out')
-  root.append(node('p','SignalLab.command was closed, or opened again since. Open it for a new page, and close this one.'))
+  if(!home)return root.append(node('p','SignalLab.command was closed, or opened again since. Open it for a new page, and close this one.'))
+  const again=node('button','Sign in','bubble-button bubble-button--primary')
+  again.onclick=()=>location.assign('/signin.html')
+  const box=node('div','','unlock')
+  box.append(again)
+  root.append(node('p','This browser was signed out, or has been signed in for a month.'),box)
 })
 // Another tab signed in at this address.
 addEventListener('storage',e=>{if(e.key==='session'&&e.newValue)location.reload()})

@@ -1,7 +1,7 @@
 """The files under one folder: listing, previews and downloads and, while the file-writes switch is on, changes.
 
-files.json names the folder and says whether hidden files, which often hold keys and passwords, may be seen. Like the
-switches, it can only be changed on the server. Every path is resolved first and checked after, so neither .. nor a
+files.json names the folder and says whether hidden files, which often hold keys and passwords, may be seen. It can
+only be changed on the server. Every path is resolved first and checked after, so neither .. nor a
 link leads out of the folder or to something hidden.
 
 Changes are kept to one folder, ~/Files unless files.json names another. A folder with programs in it would let whoever
@@ -179,7 +179,7 @@ class Files:
     def link(self, path):
         """A random name for one file. Browsers can't send the session for an image or a download, so its address does.
 
-        It works until the launch ends, so that a download can be paused and picked up again.
+        It works until the browser is signed out, so that a download can be paused and picked up again.
         """
         name = secrets.token_urlsafe(32)
         with self.lock:
@@ -189,10 +189,10 @@ class Files:
         return name
 
     def valid(self, name):
-        """Whether a link was made for the session that is signed in now."""
+        """Whether the session that a link was made for is still signed in."""
         with self.lock:
             session = self.links.get(name, (None, ''))[1]
-        return bool(session) and session == self.auth.current()
+        return bool(self.auth.held(session))
 
     def follow(self, name):
         """A link's open file with its name, details and type. None if the link isn't good, or its file has gone."""

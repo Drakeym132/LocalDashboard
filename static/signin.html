@@ -10,7 +10,16 @@
 <body>
 <main>
   <h1>Sign in to SignalLab</h1>
-  <p id="message" role="status">Open SignalLab.command on your Mac. It opens a new page, signed in over SSH.</p>
+  <form id="form" hidden>
+    <input class="account" name="username" autocomplete="username" value="SignalLab" readonly tabindex="-1" aria-hidden="true">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <label for="code">Code</label>
+    <input id="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="characters" spellcheck="false" maxlength="20" aria-describedby="hint" required>
+    <p id="hint">From your authenticator app, or a recovery code.</p>
+    <button id="enter">Sign in</button>
+  </form>
+  <p id="message" role="status"></p>
 </main>
 </body>
 </html>

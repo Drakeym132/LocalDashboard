@@ -46,4 +46,4 @@ for file in /sys/class/hwmon/hwmon*/pwm[0-9]_enable; do
     echo "  $(cat "$chip/name") $channel: $(cat "$chip/fan${channel}_input" 2>/dev/null || echo '?') RPM"
   fi
 done
-echo 'Next, set "fan-control" to true in ~/.local/state/signallab-dashboard/config/switches.json.'
+echo 'Next, turn on fan control in the Access card, or set "fan-control" to true in ~/.local/state/signallab-dashboard/config/switches.json.'

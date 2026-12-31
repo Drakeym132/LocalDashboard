@@ -47,6 +47,18 @@ A first version used a cookie, a fixed port and a 30-day session. A review took 
 - **No navigation because a server said so.** A 403 shows a message and never reloads the page, for the same reason.
 - **No secrets in a command's arguments.** Any account on the Mac can read those. The launcher pipes the address to `osascript`.
 
+### Phase 8: password sign-in at home (built on a Mac, not deployed)
+
+- **Two ways in.** The launcher's launch is as it was. `services/login.py` adds a password and a code from an authenticator app, for devices on the home network. `login.py` sets it up on the server, and without that nothing listens on the network. `Auth.held` finds the session of either.
+- **One way per door.** `ways` on each server class says how a browser may sign in there. The tunnel takes only the launcher's token, because its address on the Mac can be taken over by a program that shows the same form. The network takes only the password.
+- **Encrypted.** `Network` in `server.py` uses a certificate that `login.py` makes. Devices trust its root, whose key is thrown away as soon as it has signed, so that nobody who gets into the server can use that trust for other sites. If the network server can't start, the reason is logged and the tunnel still works.
+- **Home only.** It listens for IPv4 alone, answers only private addresses, and checks the `Host` header, since a site on the internet could point its own name at the server.
+- **Switches from the page.** The Access card turns them on through `Login.check`, which takes the password and an unused code. Being signed in is not enough, and any new route that could make the server less safe must go through it too.
+- **The key is locked with the password.** Codex chat can read the account's files. With the key in the open, a signed-in page could ask chat for it, work out a code and turn on the terminal.
+- **Still no cookies.** Browsers send those to every port of the server's name.
+- **Not tried yet.** Everything that needs the server: the port on a real home network, the `.local` name, the certificate on an iPhone, and `loginctl enable-linger`.
+- **Left out.** Passkeys, which the standard library can't check, a QR code for the authenticator's key, and changing the password from the page.
+
 ### Phase 5, first part: Files card, read only (done, on `main`)
 
 - **Confined.** `services/files.py` resolves every path and then checks it against the root in `config/files.json`, the home folder by default. Hidden files are refused unless that file says otherwise. Only regular files are opened.
@@ -136,8 +148,8 @@ All of this is optional, and each item stands on its own. Anything that can chan
 | --- | --- | --- |
 | Floating windows or cards? | Cards | Decided: cards |
 | Server dependencies | Standard library only, no build step | Not confirmed. The page has one library, xterm.js, which the owner chose |
-| Who can reach it | SSH tunnel only | Decided: SSH tunnel only |
-| Browsers signed in at once | One, for as long as the launcher runs | Decided: one per launch |
+| Who can reach it | The home network with a password and a code, and the SSH tunnel | Decided on 2026-12-30: home network only, not the internet or Tailscale |
+| Browsers signed in at once | One per launch, and up to 20 with the password, for 30 days each | Follows from the above |
 | Terminal | Yes, behind sign-in and a switch | Decided: yes |
 
 ## Working on it

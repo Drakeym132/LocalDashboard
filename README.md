@@ -15,7 +15,7 @@ open .
 python3 preview.py
 ```
 
-The preview opens on port 8766, signed in, with sample readings and chat disabled. To use another browser, restart the preview and open the link it prints in Terminal. Each link works once, and restarting the preview signs out the browser from before. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
+The preview opens on port 8766, signed in, with sample readings and chat disabled. To try signing in with a password, sign out in the Access card and use the password that the preview prints in Terminal. Press Return there for a code. To use another browser, restart the preview and open the link it prints in Terminal. Each link works once, and restarting the preview signs out the browser from before. Edit files in your preferred editor and refresh the page to see the changes. Press Control-C in Terminal to stop the preview, and restart it after changing a Python file. Use `--port` for a second preview and `--no-open` to leave the browser alone. The preview's layout and settings are kept in `state/`, which git ignores. Use Python 3.9 or newer.
 
 | File | Purpose |
 | --- | --- |
@@ -25,6 +25,7 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 | `static/glass.css` | Default frost and tint settings, written by the Appearance card |
 | `static/signin.html` | The sign-in page |
 | `launch.py` | Run on the server by the launcher, to sign a browser in for as long as it is connected |
+| `login.py` | Run by hand on the server, to set up signing in with a password on the home network |
 | `static/shell/` | The shell: startup, the card grid, settings, the dialog and helpers the apps share |
 | `static/shell/art.js` | Lake and desert scenes behind the page and in the Appearance card, lit for the hour of the day |
 | `static/apps/monitor/` | System status, Activity, Network and Top processes |
@@ -44,7 +45,7 @@ The preview opens on port 8766, signed in, with sample readings and chat disable
 
 The scene follows the server's clock, with fixed times for sunrise (about 6 am) and sunset (about 7 pm). Light and dark follow the scene. The Appearance card has a slider that shows any time of day, and its Live button returns to the current time. It also switches between the lake and the desert, sets light or dark apart from the scene, chooses the time format and temperature unit, and sets the frost and tint of the glass: pick the cards, tiles, buttons or toolbar by its sample, then move the two sliders. Beside each slider is its value, which takes it back to the default once it has moved. A small card shows these in two parts, General and Glass, and a wide or tall one shows both together. When you run `preview.py`, the card's title menu has an item that saves the current glass to `static/glass.css`, so you can commit and deploy it.
 
-The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be any width from a sixth of the row to all of it (a quarter in a window narrower than 1250 pixels), so up to six fit side by side. It keeps the size you give it, and space beside it stays empty until another card fits there. What a card shows depends on its size: a small one has the readings, and a larger one adds charts, details, and what is chosen in a list. In the narrowest cards, buttons such as Refresh and New chat are in the title's menu. When a card grows in a full row, the cards beside it get narrower to make room. Drag a card by its title bar onto another card, or into an empty space in a row, to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Fans, Files, Terminal, Services or Appearance), to pick a common size, or to move or remove it. With the title focused, Shift and an arrow key resize the card, and Option (Alt) and an arrow key move it. The + button above the cards, across from the date, adds a card. The same card can be on the page more than once, each showing its own folder, chat, shell or time range, but Terminal and Services cards are limited to three together. If there is a gap with more cards below, the first card that fits moves up into it. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
+The page is a grid of cards, 12 columns wide. Drag a card's right or bottom edge, or its bottom right corner, to resize it. A card can be any width from a sixth of the row to all of it (a quarter in a window narrower than 1250 pixels), so up to six fit side by side. It keeps the size you give it, and space beside it stays empty until another card fits there. What a card shows depends on its size: a small one has the readings, and a larger one adds charts, details, and what is chosen in a list. In the narrowest cards, buttons such as Refresh and New chat are in the title's menu. When a card grows in a full row, the cards beside it get narrower to make room. Drag a card by its title bar onto another card, or into an empty space in a row, to move it there. Select a card's title to change what it shows (System status, Codex chat, Activity, Network, Top processes, Fans, Files, Terminal, Services, Access or Appearance), to pick a common size, or to move or remove it. With the title focused, Shift and an arrow key resize the card, and Option (Alt) and an arrow key move it. The + button above the cards, across from the date, adds a card. The same card can be on the page more than once, each showing its own folder, chat, shell or time range, but Terminal and Services cards are limited to three together. If there is a gap with more cards below, the first card that fits moves up into it. The arrangement and the display settings are saved on the server, so they carry over between launches and browsers. The usual three cards fill a tall window; with more or taller cards, scroll down. On a phone the cards stack in one column at fixed sizes.
 
 Select a metric to see its details. CPU, GPU, memory and network show up to an hour of history, which is kept in memory and starts over when the service restarts. CPU and memory also list the top processes by name and PID. Command arguments are never read.
 
@@ -130,7 +131,59 @@ Double-click `mac/SignalLab.command` on your Mac and enter your SSH destination.
 
 ### Sign-in
 
-The launcher opens the dashboard in your browser, signed in. Each launch picks a new port, so use the page it opens and not a bookmark. The sign-in ends when you close the launcher or open it again, so one browser is signed in at a time. Your layout, settings and open chat are kept on the server and carry over.
+There are two ways in. The launcher works from anywhere that SSH does. A password and a code work on your home network, without the launcher.
+
+#### With a password, at home
+
+You need an authenticator app, such as Passwords on a Mac or an iPhone. Set this up once on the server, from `~/dashboard`:
+
+```bash
+python3 login.py
+```
+
+It asks for a password, gives you a key for the authenticator app, checks a code from it, and prints eight recovery codes for when you lose the app. It also makes a certificate, which encrypts the connection, and prints the dashboard's address, such as `https://server-name.local:8443`. Then restart the dashboard:
+
+```bash
+systemctl --user restart dashboard.service
+```
+
+Without someone signed in to the server, Linux stops the dashboard. To keep it running, run this there once:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+If the server has a firewall, open the port to your home network only. For `ufw`, with your own network's range:
+
+```bash
+sudo ufw allow from 192.168.0.0/16 to any port 8443 proto tcp
+```
+
+Each device has to trust the certificate once. On a Mac, copy it over SSH, which makes sure that it is really your server's, and then trust it. macOS asks for your Mac's password.
+
+```bash
+scp user@host:.local/state/signallab-dashboard/network/root.pem ~/Downloads/signallab.pem
+```
+
+```bash
+security add-trusted-cert -p ssl -k ~/Library/Keychains/login.keychain-db ~/Downloads/signallab.pem
+```
+
+For an iPhone or iPad, send it that file with AirDrop and install it in Settings, under Profile Downloaded. Then turn it on in General, About, Certificate Trust Settings. If a browser warns about the certificate, don't sign in: either the device doesn't trust it yet, or something other than your server is answering.
+
+If the `.local` name doesn't work, install `avahi-daemon` on the server, or use the address with numbers that `login.py` prints. Your router can give the server a fixed one.
+
+A device stays signed in for 30 days. The Access card lists the browsers that are signed in, and can sign out any of them. After five wrong tries in a row, a device has to wait, longer each time.
+
+- To change the password or get new recovery codes, run `python3 login.py` again. It signs out every browser.
+- To renew the certificate, which lasts a little over two years, run `python3 login.py certificate` and trust the new one on each device.
+- To go back to SSH only, run `python3 login.py off`.
+
+Restart the dashboard after any of these. Keep the port closed on your router. The dashboard answers only addresses that home networks use, but that doesn't make it safe to put on the internet.
+
+#### With the launcher, over SSH
+
+The launcher opens the dashboard in your browser, signed in. Each launch picks a new port, so use the page it opens and not a bookmark. The sign-in ends when you close the launcher or open it again, so one browser at a time is signed in this way. Your layout, settings and open chat are kept on the server and carry over.
 
 On the server, the launcher runs `~/dashboard/launch.py`, which prints a token that works once. The page trades it for a session, which it keeps in that address's own storage and sends as a header. `/run/user/1000/dashboard.launch` holds digests of both, and the secret with which the server proves itself to the page. To sign the browser out from the server, delete that file.
 
@@ -170,7 +223,7 @@ sudo sh systemd/allow-fans.sh
 
 It lists the fans it found. It works for motherboards with a Nuvoton NCT6775 or later chip, as on many ASUS boards, and for NZXT Kraken coolers. After it, any program that runs as you can set fan speeds, not only the dashboard. `sudo sh systemd/allow-fans.sh --undo` takes it back.
 
-Then set the `fan-control` switch to `true`, and each fan gets a slider. The button beside it gives the fan back to its automatic speed. These rules keep the machine cool:
+Then turn on fan control in the Access card, and each fan gets a slider. The button beside it gives the fan back to its automatic speed. These rules keep the machine cool:
 
 - A fan goes no lower than 30%, and a pump no lower than 60%.
 - All fans go back when the CPU reaches 90 °C or the coolant 50 °C, when no temperature can be read, or when the switch is turned off. A fan that stops turning goes back too.
@@ -190,10 +243,13 @@ With the switch on, whoever holds your sign-in can do all that you can on the se
 
 ### Switches
 
-Whatever could change the server is off until you turn it on in `~/.local/state/signallab-dashboard/config/switches.json` on the server. The switches are `file-writes`, `terminal`, `fan-control` and `process-control`. `process-control` isn't used yet. Set one to `true` and refresh the page. The dashboard itself can't change them, though a shell opened in it can.
+Whatever could change the server is off until you turn it on in the Access card: changing files, the terminal and fan control. Turning one on asks for your password and a new code, even when you are signed in, so a page that you left open isn't enough. If you just used a code to sign in, wait for the next one. Turning one off takes effect at once and asks for nothing.
+
+The Access card needs the password from [Sign-in](#sign-in). Without one, or if you prefer, set a switch to `true` in `~/.local/state/signallab-dashboard/config/switches.json` on the server and refresh the page. The switches are `file-writes`, `terminal`, `fan-control` and `process-control`, which isn't used yet. A shell opened in the dashboard can change that file too.
 
 ## Privacy
 
-- The live dashboard listens on the user's Unix socket. Only forward it to loopback on a trusted Mac. Other programs on that Mac can reach the forwarded port, but get only the page's own files, which hold nothing private, so keep it that way in `static/`. This doesn't protect against a program that can already use your SSH key or read your browser's data.
+- The live dashboard listens on the user's Unix socket and, once `login.py` has set up a password, on port 8443 of the home network. Only forward it to loopback on a trusted Mac. Other programs on that Mac can reach the forwarded port, but get only the page's own files, which hold nothing private, so keep it that way in `static/`. This doesn't protect against a program that can already use your SSH key or read your browser's data.
 - Chat uses the server account's Codex allowance and read-only sandbox. It can read files. Prompts go to Codex. The dashboard's chat history lives outside this repository in `~/.local/state/signallab-dashboard/`, in addition to Codex's own session history. The card layout and display settings are in `config/settings.json` in the same folder.
+- The password isn't stored, only what is needed to check it. The authenticator's key is locked with the password, since Codex chat can read the account's files. Someone with a copy of `config/login.json` could still try passwords against it, so choose a long one.
 - Keep credentials, local addresses, chat data and machine-specific launchers out of commits. The Albert Sans and Inter fonts are bundled under the licenses in `AlbertSans-LICENSE.txt` and `Inter-LICENSE.txt`, and xterm.js under the one in `static/vendor/xterm-LICENSE.txt`.

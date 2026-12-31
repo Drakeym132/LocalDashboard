@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -18,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import launch
+import login
 import preview
 import server
 from services.auth import Auth
@@ -25,6 +27,7 @@ from services.chat import Chat
 from services.events import Events
 from services.monitor import Linux, Monitor, top_processes
 from services.files import Files
+from services.login import FREE, LASTS, STEP, WRONG, Login, device, six
 from services.settings import Settings
 from services.switches import SwitchedOff, Switches
 from services import fans, monitor, terminal, units
@@ -87,8 +90,13 @@ class DashboardTest(unittest.TestCase):
         self.addCleanup(site.server_close)
         self.addCleanup(site.shutdown)
         self.port = site.server_port
-        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])['session']
+        self.enter(app)
         return app
+
+    def enter(self, app):
+        """Start a launch and sign in with it. This thread then counts as answering for that session."""
+        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])['session']
+        self.assertTrue(app.auth.signed_in(self.session))
 
     def connect(self):
         link = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
@@ -128,7 +136,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(data['cpu'], data['history'][-1][0])
         self.assertGreaterEqual(data['now'], data['sample'])
         self.assertEqual(len(json.loads(self.ask(link, '/api/history')[1])['rows']), 1200)
-        self.assertIn(b'<html lang="en" data-preview>', self.ask(link, '/')[1])
+        self.assertIn(b'<html lang="en" data-login data-preview>', self.ask(link, '/')[1])
         status, body = self.ask(link, '/api/send', {'id':'', 'prompt':'hello'})
         self.assertEqual(status, 400)
         self.assertIn(b'Local preview only', body)
@@ -228,6 +236,7 @@ class DashboardTest(unittest.TestCase):
         # What proves the server to the page is not let in, and differs for every question.
         proof = json.loads(file.read_text())['proof']
         self.assertFalse(works(proof))
+        self.assertTrue(app.auth.signed_in(f'Bearer {session}'))
         self.assertEqual(app.auth.prove('a'), hmac.new(proof.encode(), b'a', 'sha256').hexdigest())
         self.assertNotEqual(app.auth.prove('a'), app.auth.prove('b'))
         self.assertTrue(Auth(file).signed_in(f'Bearer {session}'))  # A restart of the server keeps the session.
@@ -255,8 +264,258 @@ class DashboardTest(unittest.TestCase):
         for path in ('/api/proof/', '/api/proof/short', '/api/proof/terminal/1/0/'+'n'*36, '/api/proof/'+'q'*65):
             self.assertEqual(self.ask(link, path)[0], 404, path)
         # Signing in again changes the secret.
-        self.session = 'Bearer '+app.auth.sign_in(app.auth.launch()[1])['session']
+        self.enter(app)
         self.assertNotEqual(self.ask(link, '/api/'+question)[1], body)
+
+    PASSWORD = 'a long enough password'
+
+    def password(self, app, **changes):
+        """Give an app a password without going through login.py. Returns what an authenticator app does: a function that gives codes."""
+        kept, secret, self.recovery = app.auth.login.draft(self.PASSWORD)
+        app.auth.login.create(dict(kept, **changes))
+        return lambda later=0: six(secret, int(time.time()//STEP)+later)
+
+    def test_codes(self):
+        """The examples in RFC 6238, cut to six digits."""
+        for moment, code in ((59, '287082'), (1111111109, '081804'), (1234567890, '005924'), (20000000000, '353130')):
+            self.assertEqual(six(b'12345678901234567890', moment//30), code)
+
+    def test_login(self):
+        app = self.serve()
+        link, page = self.connect(), {'User-Agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15'}
+        def enter(password, code, **headers):
+            status, body = self.ask(link, '/api/session', {'password':password, 'code':code}, Authorization='', **{**page, **headers})
+            return status, json.loads(body)
+        self.assertEqual(enter(self.PASSWORD, '000000')[0], 403)  # There is no password yet.
+        code = self.password(app)
+        app.auth.login.tries.clear()
+        for password, digits in ((self.PASSWORD, 'x'), ('another password', code()), (None, code()), (self.PASSWORD, None)):
+            self.assertEqual(enter(password, digits), (403, {'error':WRONG}))
+        app.auth.login.tries.clear()
+        self.assertEqual(enter(self.PASSWORD, code(), Origin='http://example.com')[0], 403)
+        now = code()
+        status, first = enter(self.PASSWORD, now[:3]+' '+now[3:])
+        self.assertEqual((status, set(first)), (200, {'session', 'proof'}))
+        self.assertEqual(enter(self.PASSWORD, now), (403, {'error':WRONG}))  # A code works once,
+        self.assertEqual(enter(self.PASSWORD, code(-1))[0], 403)  # and rules out earlier ones.
+        status, second = enter(self.PASSWORD, self.recovery[0].lower())
+        self.assertEqual(status, 200)
+        self.assertEqual(enter(self.PASSWORD, self.recovery[0])[0], 403)
+        # Two devices are signed in at once, beside the launch, and each has its own proof.
+        question, answers = '/api/proof/'+'q'*36, set()
+        for one in (first, second):
+            answers.add(self.ask(link, question, Authorization='Bearer '+one['session'])[1])
+        answers.add(self.ask(link, question)[1])
+        self.assertEqual(len(answers), 3)
+        # The file is private, and nothing in it lets anyone in.
+        kept = app.auth.login.file
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+        for secret in (self.PASSWORD, first['session'], *self.recovery, *(text.replace('-', '') for text in self.recovery)):
+            self.assertNotIn(secret, kept.read_text())
+        # A new launch ends the last one and leaves the devices alone.
+        app.auth.launch()
+        self.assertEqual(self.ask(link, '/api/status')[0], 403)
+        self.session = 'Bearer '+first['session']
+        self.assertEqual(self.ask(link, '/api/status')[0], 200)
+        self.assertTrue(Login(kept).device(next(iter(app.auth.login.devices()))))  # A restart keeps them.
+        # They end after a month, or at once with a new password.
+        with patch('services.login.time.time', return_value=time.time()+LASTS):
+            self.assertFalse(app.auth.signed_in(self.session))
+        self.assertTrue(app.auth.signed_in(self.session))
+        self.password(app)
+        self.assertFalse(app.auth.signed_in(self.session))
+        self.assertEqual(app.auth.login.devices(), {})
+
+    def test_login_key_locked(self):
+        """The authenticator's key can't be read from the file, only worked out with the password."""
+        app = self.serve()
+        kept, secret, _ = app.auth.login.draft(self.PASSWORD)
+        self.assertNotIn(secret.hex(), json.dumps(kept))
+        self.assertNotEqual(kept['secret'], app.auth.login.draft(self.PASSWORD)[0]['secret'])
+        with self.assertRaises(ValueError):
+            app.auth.login.draft('short')
+
+    def test_login_limited(self):
+        """Wrong tries have to wait longer and longer. Even the right password must, and another address need not."""
+        app = self.serve()
+        code, clock = self.password(app), [1000.]
+        store = app.auth.login
+        with patch('services.login.time.monotonic', side_effect=lambda: clock[0]), patch('services.login.stretch', wraps=lambda password, salt: password.encode()) as stretch:
+            kept, secret, _ = store.draft(self.PASSWORD)
+            store.create(kept)
+            right = lambda: six(secret, int(time.time()//STEP))
+            def attempt(password, who='10.0.0.2'):
+                try:
+                    store.check(password, right(), who)
+                    return 'in'
+                except ValueError as exc:
+                    return str(exc)
+            for _ in range(FREE):
+                self.assertEqual(attempt('wrong'), WRONG)
+            count = stretch.call_count
+            self.assertIn('Wait 31 seconds', attempt(self.PASSWORD))
+            self.assertEqual(stretch.call_count, count)  # A refusal costs the server nothing.
+            for wait in (30, 60, 120, 240, 480, 900, 900):
+                clock[0] += wait-1
+                self.assertIn('Wait', attempt('wrong'))
+                clock[0] += 1.1
+                self.assertEqual(attempt('wrong'), WRONG)
+            self.assertEqual(attempt(self.PASSWORD, '10.0.0.3'), 'in')
+            # Many at once are counted as well as one after another.
+            told = []
+            threads = [threading.Thread(target=lambda: told.append(attempt('wrong', '10.0.0.4'))) for _ in range(20)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(told.count(WRONG), FREE)
+
+    def test_access(self):
+        """Being signed in is not enough to turn a switch on. Turning one off and signing out take nothing more."""
+        app = self.serve()
+        link = self.connect()
+        def view():
+            return json.loads(self.ask(link, '/api/access')[1])
+        def switch(name, on, **more):
+            return self.ask(link, '/api/access/switch', dict(name=name, on=on, **more))[0]
+        self.assertEqual((view()['login'], [one['name'] for one in view()['devices']]), (False, ['SSH launcher']))
+        self.assertEqual(switch('fan-control', True, password='', code=''), 400)
+        code = self.password(app)
+        self.assertEqual(switch('fan-control', True), 400)
+        self.assertEqual(switch('fan-control', True, password=self.PASSWORD, code='000'), 400)
+        self.assertEqual(switch('fan-control', True, password='another password', code=code()), 400)
+        self.assertEqual(set(app.switches.view().values()), {False})
+        now = code()
+        self.assertEqual(switch('fan-control', True, password=self.PASSWORD, code=now), 200)
+        self.assertEqual(switch('terminal', True, password=self.PASSWORD, code=now), 400)
+        self.assertEqual([name for name, on in app.switches.view().items() if on], ['fan-control'])
+        self.assertEqual(switch('fan-control', False), 200)
+        for name, on in (('missing', False), (None, False), ([], False), ('terminal', 1), ('terminal', 'true')):
+            self.assertEqual(switch(name, on, password=self.PASSWORD, code=code(1)), 400)
+        self.assertEqual(set(app.switches.view().values()), {False})
+        # Sign a device in and out again.
+        made = app.auth.login.sign_in(self.PASSWORD, self.recovery[0], 'x', 'Safari on iPhone')['session']
+        self.assertEqual([(one['name'], one['here']) for one in view()['devices']], [('SSH launcher', True), ('Safari on iPhone', False)])
+        self.assertNotIn(made, json.dumps(view()))
+        name = view()['devices'][1]['id']
+        self.assertEqual(self.ask(link, '/api/access/signout', {'id':name})[0], 200)
+        self.assertEqual(self.ask(link, '/api/access/signout', {'id':name})[0], 400)
+        self.assertEqual(self.ask(link, '/api/status', Authorization='Bearer '+made)[0], 403)
+        self.assertEqual(self.ask(link, '/api/access/signout', {'id':'launch'})[0], 200)
+        self.assertEqual(self.ask(link, '/api/access')[0], 403)
+
+    def test_device_names(self):
+        for agent, name in (('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605 (KHTML, like Gecko) Version/19.0 Mobile Safari/604.1', 'Safari on iPhone'),
+                            ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36', 'Chrome on Linux'),
+                            ('Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0', 'Edge on Windows'), ('curl/8', 'Unknown browser'), (None, 'Unknown browser')):
+            self.assertEqual(device(agent), name)
+
+    def network(self):
+        """The dashboard as it is on the home network, but only for this machine. Returns its app and an encrypted connection to it."""
+        app = preview.PreviewApp(self.folder/'state')
+        login.certify(self.folder/'state/network')
+        real = server.Network
+        with patch.object(server, 'Network', lambda port, *rest: real(0, *rest, address='127.0.0.1')):
+            site = server.network(self.folder/'state', app)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        self.port = site.server_address[1]
+        trust = ssl.create_default_context(cafile=str(self.folder/'state/network/root.pem'))
+        link = http.client.HTTPSConnection('localhost', self.port, timeout=5, context=trust)
+        self.addCleanup(link.close)
+        return app, link
+
+    def test_network(self):
+        """Encrypted, with a certificate that a device which trusts the root accepts, and open to a password alone."""
+        self.assertIsNone(server.network(self.folder/'state', None))
+        app, link = self.network()
+        folder = self.folder/'state/network'
+        self.assertEqual({file.name for file in folder.iterdir()}, {'key.pem', 'cert.pem', 'root.pem', 'network.json'})  # The root's key is gone.
+        self.assertEqual((folder/'key.pem').stat().st_mode & 0o777, 0o600)
+        self.session, here = '', {'Origin':f'https://localhost:{self.port}'}
+        self.assertIn(b' data-login', self.ask(link, '/signin.html')[1])
+        self.assertIn(b' data-login', self.ask(link, '/')[1])
+        self.assertEqual(self.ask(link, '/api/status')[0], 403)
+        # The launcher's token is only for the tunnel.
+        self.assertEqual(self.ask(link, '/api/session', {'token':app.auth.launch()[1]}, **here)[0], 403)
+        code = self.password(app)
+        for origin in (f'http://localhost:{self.port}', 'https://localhost:1', 'https://example.com', ''):
+            self.assertEqual(self.ask(link, '/api/session', {'password':self.PASSWORD, 'code':code()}, Origin=origin)[0], 403, origin)
+        status, body = self.ask(link, '/api/session', {'password':self.PASSWORD, 'code':code()}, **here)
+        self.assertEqual(status, 200)
+        self.session = 'Bearer '+json.loads(body)['session']
+        self.assertEqual(self.ask(link, '/api/access')[0], 200)
+        # Signing out ends a stream that is open.
+        app.events.publish('status', {'n':1})
+        link.request('GET', '/api/events/status', headers={'Authorization':self.session})
+        answer = link.getresponse()
+        self.assertIn(b'"n"', answer.readline())
+        app.auth.login.forget(next(iter(app.auth.login.devices().values()))['id'])
+        app.events.publish('status', {'n':2})
+        self.assertNotIn(b'"n"', answer.read())
+        # Something that doesn't encrypt gets nothing, and doesn't stop the server.
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as raw:
+            raw.sendall(f'GET / HTTP/1.1\r\nHost: localhost:{self.port}\r\n\r\n'.encode())
+            try:
+                self.assertNotIn(b'SignalLab', raw.recv(8192))
+            except ConnectionError:
+                pass
+        with self.assertRaises(ssl.SSLError):
+            http.client.HTTPSConnection('localhost', self.port, timeout=5, context=ssl.create_default_context()).request('GET', '/')
+        link.close()
+        self.assertEqual(self.ask(link, '/signin.html')[0], 200)
+
+    def test_network_names(self):
+        site = object.__new__(server.Network)
+        site.names, site.server_address = {'signal.local', 'signal'}, ('0.0.0.0', 8443)
+        for host in ('signal.local:8443', 'Signal:8443', '192.168.1.20:8443'):
+            self.assertTrue(site.allows(host), host)
+        for host in ('example.com:8443', 'signal.local.example.com:8443', 'signal.local', 'signal.local:80', '192.168.1.20', '1:8443', ':8443', '', '192.168.1.20:8443@example.com'):
+            self.assertFalse(site.allows(host), host)
+        for address, near in (('192.168.1.7', True), ('10.0.0.7', True), ('172.31.0.7', True), ('127.0.0.1', True), ('8.8.8.8', False), ('172.32.0.1', False), ('100.64.0.1', False)):
+            self.assertEqual(site.verify_request(None, (address, 5)), near, address)
+
+    def test_tunnel_takes_no_password(self):
+        """Another program could take over the tunnel's address and show the same form."""
+        app = self.serve()
+        code = self.password(app)
+        with patch.object(preview.Server, 'ways', server.Server.ways):
+            self.assertEqual(self.ask(self.connect(), '/api/session', {'password':self.PASSWORD, 'code':code()}, Authorization='')[0], 403)
+            self.assertNotIn(b'data-login', self.ask(self.connect(), '/signin.html')[1])
+            self.assertEqual(self.ask(self.connect(), '/api/session', {'token':app.auth.launch()[1]}, Authorization='')[0], 200)
+
+    def test_setup(self):
+        """login.py keeps nothing until the authenticator app has shown a right code."""
+        state, said = self.folder/'fresh', io.StringIO()
+        store = Login(state/'config/login.json')
+        def code(prompt, wrong=[True]):
+            self.assertFalse(store.ready())
+            key = re.search('secret=([A-Z2-7]{32})', said.getvalue())[1]
+            digits = six(base64.b32decode(key), int(time.time()//STEP))
+            return 'nonsense' if wrong and wrong.pop() else digits[:3]+' '+digits[3:]
+        typed = iter(['short', self.PASSWORD, 'something else', self.PASSWORD, self.PASSWORD])
+        umask = os.umask(0o077)
+        self.addCleanup(os.umask, umask)
+        with patch('login.print', lambda *args, **_: said.write(' '.join(map(str, args))+'\n'), create=True), \
+                patch('builtins.input', code), patch.object(login.getpass, 'getpass', lambda prompt: next(typed)), \
+                patch.object(login.choose, '__defaults__', (code, lambda prompt: next(typed))):
+            login.main(['--state', str(state)])
+            self.assertTrue(store.ready())
+            self.assertTrue((state/'network/cert.pem').exists())
+            self.assertIn(':8443', said.getvalue())
+            spare = re.findall('[A-Z2-7]{5}-[A-Z2-7]{5}', said.getvalue())
+            self.assertEqual(len(spare), 8)
+            store.sign_in(self.PASSWORD, spare[3], 'x', 'Test')
+            before = (state/'network/cert.pem').read_bytes()
+            login.main(['certificate', '--state', str(state)])
+            self.assertNotEqual((state/'network/cert.pem').read_bytes(), before)
+            self.assertEqual(len(store.devices()), 1)
+            login.main(['off', '--state', str(state)])
+            self.assertFalse(store.ready())
+            self.assertIsNone(server.network(state, None))
+            with self.assertRaises(SystemExit):
+                login.main(['certificate', '--state', str(state)])
 
     def test_launch(self):
         """launch.py's launch lasts as long as its connection, and streams stop with it."""
@@ -586,7 +845,7 @@ class DashboardTest(unittest.TestCase):
         switches = Switches(self.folder/'switched')
         switches.file.write_text(json.dumps({'terminal':on}))
         auth = Auth(self.folder/'shell-launch')
-        auth.sign_in(auth.launch()[1])
+        self.assertTrue(auth.signed_in('Bearer '+auth.sign_in(auth.launch()[1])['session']))
         service = terminal.Terminal(switches, auth)
         def end():
             for shell in list(service.shells.values()):
@@ -757,7 +1016,7 @@ class DashboardTest(unittest.TestCase):
         launch = json.loads(app.auth.file.read_text())
         app.auth.file.write_text(json.dumps({key:value for key, value in launch.items() if key != 'proof'}))
         status, body = self.ask(link, f'/api/terminal/{shell}/0/'+'n'*36)
-        self.assertEqual((status, b'SignalLab.command' in body), (400, True))
+        self.assertEqual((status, b'Sign in again' in body), (400, True))
         self.assertEqual(self.ask(link, '/api/terminal/close', {'shell':shell})[0], 200)
         self.assertNotIn('script-src', policy())
         for name in ('xterm.js', 'addon-fit.js', 'xterm.css'):
@@ -1399,6 +1658,7 @@ esac
 
     def test_origin(self):
         request = object.__new__(server.Handler)
+        request.server = object.__new__(server.Server)
         request.headers = {'Host':'127.0.0.1:8765','Origin':'http://127.0.0.1:8765'}
         self.assertTrue(request.valid())
         request.headers['Origin'] = 'https://example.org'

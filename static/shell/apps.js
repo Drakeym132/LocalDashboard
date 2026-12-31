@@ -20,9 +20,10 @@ import fans from '/apps/fans/index.js'
 import files from '/apps/files/index.js'
 import terminal from '/apps/terminal/index.js'
 import units from '/apps/units/index.js'
+import access from '/apps/access/index.js'
 import appearance from '/apps/look/index.js'
 
-export const apps=Object.fromEntries([system,chat,activity,network,processes,fans,files,terminal,units,appearance].map(app=>[app.id,app]))
+export const apps=Object.fromEntries([system,chat,activity,network,processes,fans,files,terminal,units,access,appearance].map(app=>[app.id,app]))
 // Leave out the apps whose switch is off. The server refuses what they would ask for in any case.
 export async function admit(){
   let on={}

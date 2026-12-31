@@ -491,6 +491,64 @@ h3{font-size:14px;font-weight:650;letter-spacing:-.005em}
 }
 #content .tune{padding:0 0 12px;--track-height:38px;grid-template-columns:minmax(0,1fr) 76px}
 
+/* ── Access ── */
+.access-note{flex-shrink:0;margin:-4px 0 6px;padding:0 var(--key);font-size:13px;color:var(--bad)}
+.access-body{flex:1;min-height:0;display:flex;gap:14px;padding:0 var(--inset) var(--inset)}
+.access-body section{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.access h3{display:flex;align-items:center;height:24px;padding:0 var(--pad)}
+.feature{flex:1 1 0;min-height:36px;max-height:120px;display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:0 var(--pad);padding:0 var(--pad);border-radius:20px;color:inherit;font-size:14px;font-weight:610;text-align:left;cursor:pointer}
+.feature:disabled{cursor:default}
+.feature:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.feature i{font-size:20px;color:var(--gray)}
+.feature[aria-checked=true] i{color:var(--good)}
+.access small{display:block;font-size:12px;font-weight:570;line-height:16px;color:var(--gray)}
+.flip{width:42px;height:26px;padding:3px;border-radius:999px;background:var(--trough);box-shadow:inset 0 0 0 1px var(--line);transition:background .2s}
+.flip::before{content:"";display:block;width:20px;height:20px;border-radius:50%;background:linear-gradient(#fff,#e9edf4);box-shadow:0 0 0 .5px #141e3240,0 2px 6px #0f162673;transition:translate .2s}
+[aria-checked=true] .flip{background:var(--good-dot)}
+[aria-checked=true] .flip::before{translate:16px}
+.browser{flex-shrink:0;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:0 var(--pad);min-height:44px;padding:0 0 0 var(--pad);font-size:14px;font-weight:610}
+.here .dot{background:var(--good-dot)}
+/* The list reaches into the margin, so that it doesn't cut off its buttons' shadows. */
+.browsers .items{gap:0;margin:0 calc(-1*var(--inset));padding:0 var(--inset)}
+.browser .bubble-button{height:32px;padding:0 14px;font-size:12.5px}
+.browser .bubble-button i{display:none;font-size:12px}
+/* One side at a time, unless both fit beside or above each other. */
+@container panel (max-width:559.9px) and (max-height:379.9px){
+  [data-side=features] .browsers,[data-side=browsers] .features,.access h3{display:none}
+}
+@container panel (max-width:559.9px) and (min-height:380px){
+  .grid .access .sides{display:none}
+  .access-body{flex-direction:column}
+  .access-body .features{flex:0 0 auto}
+  .feature{flex:0 0 48px}
+}
+@container panel (max-width:559.9px) and (min-height:540px){.feature{flex-basis:56px}}
+@container panel (min-width:560px){
+  .access .sides{display:none}
+  .access-body{gap:8px}
+  .access-body .browsers{gap:0;padding:0 8px 8px 0;border-radius:20px;background:var(--trough)}
+  .browsers .items{margin:0 -8px 0 0;padding:0 8px 0 0}
+  .access h3{height:44px}
+}
+@container panel (min-width:560px) and (max-width:699.9px){.access-body .browsers{flex-grow:1.3}}
+@container panel (max-width:299.9px){
+  .access .panel-heading>.sides{flex:1 1 100%}
+  .browser .bubble-button{width:32px;padding:0}
+  .browser .bubble-button i{display:flex}.browser .bubble-button span{display:none}
+}
+@container panel (max-width:235px){
+  .feature :is(small,i),.browser .dot{display:none}
+  .feature{grid-template-columns:minmax(0,1fr) auto;gap:0 6px;border-radius:16px;font-size:13px}
+  .flip{width:36px;height:22px}.flip::before{width:16px;height:16px}[aria-checked=true] .flip::before{translate:14px}
+  .browser{grid-template-columns:minmax(0,1fr) auto;gap:0 6px;font-size:13px}
+}
+.unlock{display:grid;gap:12px;margin-top:6px}
+.unlock label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.unlock input:not(.sr-only){height:42px;padding:0 16px;border:0;border-radius:16px;background:var(--track);color:inherit;font:inherit;font-size:16px;outline:none}
+.unlock input:focus-visible{outline:2px solid var(--bubble-focus-ring);outline-offset:-2px}
+.unlock .bubble-button{height:42px;margin-top:4px}
+#content .unlock .problem{padding:0;color:var(--bad)}
+
 /* ── Lists, and what is chosen in them ──
    Files and Services have a list, and a well for the file or log that is chosen. --well tells their scripts whether it fits. */
 .split{--well:0;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:0 var(--inset) var(--inset)}
@@ -805,7 +863,7 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
 /* ── Terminal and Appearance in narrow cards ── */
 @container panel (max-width:440px){.panel-heading .pills{gap:5px;flex-wrap:nowrap}.panel-heading .pills .control{padding:0 9px;font-size:12px;white-space:nowrap}}
 @container panel (max-width:299px){
-  .grid :is(.look,.shell) .panel-heading{flex-wrap:wrap;height:auto;padding-top:14px;padding-bottom:10px}
+  .grid :is(.look,.shell,.access) .panel-heading{flex-wrap:wrap;height:auto;padding-top:14px;padding-bottom:10px}
   .general .track button{padding:0 4px}
 }
 @container panel (max-width:235px){
@@ -872,4 +930,4 @@ dialog .panel-heading{height:72px;padding:0 20px 0 26px}
   .panel-heading{height:60px}
 }
 @media(min-width:541px) and (max-width:960px){:root{--hero:152px}}
-@media(prefers-reduced-motion:reduce){.wait{animation:none}.grip::after,.track button,.value{transition:none}}
+@media(prefers-reduced-motion:reduce){.wait{animation:none}.grip::after,.track button,.value,.flip,.flip::before{transition:none}}

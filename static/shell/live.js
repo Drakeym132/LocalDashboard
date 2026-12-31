@@ -1,4 +1,5 @@
 // The server's latest readings, which it sends every 3 seconds.
+import {home} from '/shell/api.js'
 import {emit,on} from '/shell/hub.js'
 import {watch} from '/shell/stream.js'
 
@@ -9,7 +10,7 @@ export function uptime(){
   const {stats,offset}=live, mins=Math.floor((stats.uptime+(Date.now()+offset)/1000-stats.sample)/60)
   return (mins>=1440?Math.floor(mins/1440)+'d ':'')+Math.floor(mins%1440/60)+'h '+mins%60+'m'
 }
-export const REACH={online:'Updated every 3 seconds',offline:'Last known values. If this lasts, open SignalLab.command again.'}
+export const REACH={online:'Updated every 3 seconds',offline:home?'Last known values. The server isn’t answering.':'Last known values. If this lasts, open SignalLab.command again.'}
 export function start(){
   on('lost',()=>{live.online=false;emit('status',false)})
   watch('status',(stats,now)=>{
